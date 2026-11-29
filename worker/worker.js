@@ -58,27 +58,46 @@ function formatDateEs(isoDate) {
   return `${d}/${m}/${y}`;
 }
 
+function escapeHtml(text) {
+  return String(text || "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function formatToTelegramHtml(rawText) {
+  const withBold = String(rawText || "").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\*([^*]+)\*/g, "<b>$1</b>");
+  const lines = withBold.split(/\r?\n/);
+  return lines.map(line => {
+    const cleanedLine = line.replace(/[ \t]+/g, " ").trim();
+    const parts = cleanedLine.split(/(<\/?b>)/g);
+    return parts.map(part => {
+      if (part === "<b>" || part === "</b>") return part;
+      return escapeHtml(part);
+    }).join("");
+  }).join("\n").trim();
+}
+
 function buildMessageText(template, shift, cuandoLabel, includeDateDetail) {
   const fechaEs = shift.fecha_es || formatDateEs(shift.fecha);
   const diaLower = (shift.dia_semana || "").toLowerCase();
   const fechaDetalle = includeDateDetail ? `${diaLower} ${fechaEs}`.trim() : "";
   const turnoLower = (shift.turno || "").toLowerCase();
 
-  const raw = template || "🗓️ *Recordatorio de turno*\n• *Cuándo:* {cuando} {fecha_detalle}\n• *Turno:* {turno}\n• *Horario:* {inicio} - {fin}";
-  return raw
+  const raw = template || "🗓️ <b>Recordatorio de turno</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}";
+  const filled = raw
     .replaceAll("{cuando}", cuandoLabel)
     .replaceAll("{fecha_detalle}", fechaDetalle)
     .replaceAll("{turno}", turnoLower)
     .replaceAll("{inicio}", shift.hora_inicio || "")
     .replaceAll("{fin}", shift.hora_fin || "")
     .replaceAll("{trabajadora}", shift.trabajadora || "")
-    .replaceAll("{fecha}", fechaEs)
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n[ \t]+/g, "\n")
-    .trim();
+    .replaceAll("{fecha}", fechaEs);
+
+  return formatToTelegramHtml(filled);
 }
 
-async function sendTelegramMessage(botToken, chatId, text) {
+async function sendTelegramMessage(botToken, chatId, htmlText) {
   const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
 
   let res = await fetch(url, {
@@ -86,13 +105,13 @@ async function sendTelegramMessage(botToken, chatId, text) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       chat_id: String(chatId),
-      text,
-      parse_mode: "Markdown"
+      text: htmlText,
+      parse_mode: "HTML"
     })
   });
 
   if (!res.ok) {
-    const plainText = text.replace(/\*/g, "");
+    const plainText = htmlText.replace(/<[^>]+>/g, "");
     res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -179,14 +198,14 @@ async function processScheduledReminders(env) {
       const diff = now.minutesOfDay - triggerMinutes;
       if (diff < 0 || diff >= 5) continue;
 
-      const msgText = buildMessageText(rule.template, shift, cuandoLabel, includeDateDetail);
+      const msgHtml = buildMessageText(rule.template, shift, cuandoLabel, includeDateDetail);
 
       for (const chatId of chatIds) {
         const dedupKey = `sent:${chatId}:${rule.id}:${shift.id}:${triggerDateIso}`;
         const alreadySent = await env.TURNOS_KV.get(dedupKey);
         if (alreadySent) continue;
 
-        await sendTelegramMessage(env.TELEGRAM_BOT_TOKEN, chatId, msgText);
+        await sendTelegramMessage(env.TELEGRAM_BOT_TOKEN, chatId, msgHtml);
         await env.TURNOS_KV.put(dedupKey, new Date().toISOString(), { expirationTtl: 60 * 60 * 48 });
       }
     }
@@ -212,7 +231,7 @@ export default {
       return jsonResponse({
         ok: true,
         service: "turnos-telegram-bot",
-        version: "1.2.3",
+        version: "1.2.5",
         madridNow: getMadridParts(new Date())
       });
     }
@@ -258,9 +277,9 @@ export default {
           trabajadora: payload.workerName || "ADYNA"
         };
         const firstRuleTpl = (Array.isArray(payload.rules) && payload.rules[0]?.template) ||
-          "🗓️ *Recordatorio de turno*\n• *Cuándo:* {cuando} {fecha_detalle}\n• *Turno:* {turno}\n• *Horario:* {inicio} - {fin}";
+          "🗓️ <b>Recordatorio de turno</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}";
         const preview = buildMessageText(firstRuleTpl, sampleShift, "Mañana", true);
-        const testMsg = `✅ *Prueba Turnos & Avisos Bot*\n\n${preview}`;
+        const testMsg = `✅ <b>Prueba Turnos &amp; Avisos Bot</b>\n\n${preview}`;
 
         for (const cid of chatIds) {
           await sendTelegramMessage(env.TELEGRAM_BOT_TOKEN, cid, testMsg);
