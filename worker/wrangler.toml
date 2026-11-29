@@ -1,0 +1,11 @@
+name = "turnos-telegram-bot"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+# Crea el KV Namespace en Cloudflare y pega aquí su ID:
+# [[kv_namespaces]]
+# binding = "TURNOS_KV"
+# id = "REEMPLAZAR_CON_TU_KV_ID"
