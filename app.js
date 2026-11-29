@@ -1,5 +1,5 @@
-// v1.2.2 - Turnos & Avisos Bot PWA Controller
-const APP_VERSION = "v1.2.2";
+// v1.2.3 - Turnos & Avisos Bot PWA Controller
+const APP_VERSION = "v1.2.3";
 
 const STORAGE_KEYS = {
   SHIFTS: "turnos_pwa_shifts_v1",
@@ -12,6 +12,21 @@ const STORAGE_KEYS = {
 
 const DEFAULT_WORKER_URL = "https://turnos-telegram-bot.skyn3td4phn3.workers.dev";
 
+const VISUAL_PRESETS = [
+  {
+    label: "✨ Tarjeta clara",
+    template: "🗓️ *Recordatorio de turno*\n• *Cuándo:* {cuando} {fecha_detalle}\n• *Turno:* {turno}\n• *Horario:* {inicio} - {fin}"
+  },
+  {
+    label: "⚡ Aviso rápido",
+    template: "⚡ *¡Turno en marcha!*\n{cuando} toca *{turno}* de *{inicio}* a *{fin}* ({trabajadora})."
+  },
+  {
+    label: "📌 Destacado",
+    template: "📌 *AVISO DE TURNO*\n*{cuando}* {fecha_detalle}\n🕒 *{inicio} a {fin}* · *{turno}*"
+  }
+];
+
 const DEFAULT_RULES = [
   {
     id: "rule-1",
@@ -20,7 +35,7 @@ const DEFAULT_RULES = [
     fixedTime: "14:00",
     minutesBefore: 0,
     repeat: "all_matching",
-    template: "Recuerda: {cuando} {fecha_detalle} turno de {turno} de {inicio} a {fin}"
+    template: "🗓️ *Recordatorio de turno*\n• *Cuándo:* {cuando} {fecha_detalle}\n• *Turno:* {turno}\n• *Horario:* {inicio} - {fin}"
   },
   {
     id: "rule-2",
@@ -29,7 +44,7 @@ const DEFAULT_RULES = [
     fixedTime: "20:00",
     minutesBefore: 0,
     repeat: "all_matching",
-    template: "Recuerda: {cuando} {fecha_detalle} turno de {turno} de {inicio} a {fin}"
+    template: "📌 *AVISO DE TURNO*\n*{cuando}* {fecha_detalle}\n🕒 *{inicio} a {fin}* · *{turno}*"
   },
   {
     id: "rule-3",
@@ -38,13 +53,14 @@ const DEFAULT_RULES = [
     fixedTime: "",
     minutesBefore: 30,
     repeat: "all_matching",
-    template: "Aviso 30 min antes: {cuando} turno de {turno} de {inicio} a {fin}"
+    template: "⚡ *¡Turno en marcha!*\n{cuando} toca *{turno}* de *{inicio}* a *{fin}* ({trabajadora})."
   }
 ];
 
 let shifts = [];
 let selectedIds = new Set();
 let rules = [];
+let editingRuleId = null;
 let showPastShifts = true;
 let config = {
   workerUrl: DEFAULT_WORKER_URL,
@@ -1110,7 +1126,73 @@ function updateSelectedBadge() {
   badge.textContent = `${count} de ${filtered.length} seleccionados`;
 }
 
+function setRuleFormMode(ruleObj = null) {
+  const titleEl = document.querySelector(".add-rule-box h3");
+  const addBtn = document.getElementById("btnAddRule");
+  const typeEl = document.getElementById("ruleType");
+  const timeEl = document.getElementById("ruleFixedTime");
+  const minsEl = document.getElementById("ruleMinutes");
+  const repeatEl = document.getElementById("ruleRepeat");
+  const tplEl = document.getElementById("ruleTemplate");
+
+  if (ruleObj) {
+    editingRuleId = ruleObj.id;
+    if (titleEl) titleEl.textContent = "Editando regla de aviso";
+    if (addBtn) addBtn.textContent = "Guardar cambios de regla";
+    if (typeEl) typeEl.value = ruleObj.type || "day_before";
+    if (timeEl) timeEl.value = ruleObj.fixedTime || "14:00";
+    if (minsEl) minsEl.value = String(ruleObj.minutesBefore || 30);
+    if (repeatEl) repeatEl.value = ruleObj.repeat || "all_matching";
+    if (tplEl) tplEl.value = ruleObj.template || "";
+  } else {
+    editingRuleId = null;
+    if (titleEl) titleEl.textContent = "Añadir o editar regla de aviso";
+    if (addBtn) addBtn.textContent = "+ Añadir regla";
+  }
+
+  const isMins = (typeEl ? typeEl.value : "day_before") === "minutes_before";
+  const minsField = document.getElementById("ruleMinsField");
+  const timeField = document.getElementById("ruleTimeField");
+  if (minsField) minsField.classList.toggle("hidden", !isMins);
+  if (timeField) timeField.classList.toggle("hidden", isMins);
+  updatePreview();
+}
+
+function ensureVisualPresetsBar() {
+  const tplEl = document.getElementById("ruleTemplate");
+  if (!tplEl || document.getElementById("visualPresetsBar")) return;
+
+  const bar = document.createElement("div");
+  bar.id = "visualPresetsBar";
+  bar.className = "preset-bar";
+
+  VISUAL_PRESETS.forEach(p => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-sm";
+    btn.textContent = p.label;
+    btn.addEventListener("click", () => {
+      tplEl.value = p.template;
+      updatePreview();
+    });
+    bar.appendChild(btn);
+  });
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.id = "btnCancelRuleEdit";
+  cancelBtn.type = "button";
+  cancelBtn.className = "btn btn-sm";
+  cancelBtn.textContent = "Nueva regla limpia";
+  cancelBtn.addEventListener("click", () => {
+    setRuleFormMode(null);
+  });
+  bar.appendChild(cancelBtn);
+
+  tplEl.parentElement.insertBefore(bar, tplEl);
+}
+
 function renderRules() {
+  ensureVisualPresetsBar();
   const list = document.getElementById("rulesList");
   if (!list) return;
   list.innerHTML = "";
@@ -1127,21 +1209,27 @@ function renderRules() {
     card.innerHTML = `
       <div class="rule-info">
         <strong>${timingLabel} · <span style="color:var(--primary)">${repeatLabel}</span></strong>
-        <span>Plantilla: "${r.template}"</span>
+        <span>${r.template}</span>
       </div>
-      <div style="display:flex;align-items:center;gap:8px;">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm btn-edit-rule">Editar</button>
         <label style="font-size:0.82rem;display:flex;align-items:center;gap:4px;">
           <input type="checkbox" ${r.enabled ? "checked" : ""} /> Activa
         </label>
-        <button class="btn btn-danger">Eliminar</button>
+        <button type="button" class="btn btn-danger">Eliminar</button>
       </div>
     `;
+    card.querySelector(".btn-edit-rule").addEventListener("click", () => {
+      setRuleFormMode(r);
+      document.querySelector(".add-rule-box")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
     card.querySelector("input[type=checkbox]").addEventListener("change", e => {
       rules[idx].enabled = e.target.checked;
       saveState();
       renderActiveReminderShiftsTable();
     });
     card.querySelector(".btn-danger").addEventListener("click", () => {
+      if (editingRuleId === r.id) setRuleFormMode(null);
       rules.splice(idx, 1);
       saveState();
       renderRules();
@@ -1151,6 +1239,22 @@ function renderRules() {
   });
 }
 
+function formatPreviewMessage(tpl, isToday, workerName) {
+  const cuando = isToday ? "Hoy" : "Mañana";
+  const fechaDetalle = isToday ? "" : "lunes 30/11/2026";
+  return String(tpl || "")
+    .replaceAll("{cuando}", cuando)
+    .replaceAll("{fecha_detalle}", fechaDetalle)
+    .replaceAll("{turno}", "tarde")
+    .replaceAll("{inicio}", "14:30")
+    .replaceAll("{fin}", "22:30")
+    .replaceAll("{trabajadora}", workerName)
+    .replaceAll("{fecha}", "30/11/2026")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n[ \t]+/g, "\n")
+    .trim();
+}
+
 function updatePreview() {
   const tplEl = document.getElementById("ruleTemplate");
   const typeEl = document.getElementById("ruleType");
@@ -1158,21 +1262,11 @@ function updatePreview() {
   const previewEl = document.getElementById("telegramPreviewMsg");
   if (!previewEl) return;
 
-  const tpl = (tplEl ? tplEl.value : "") || "Recuerda: {cuando} {fecha_detalle} turno de {turno} de {inicio} a {fin}";
+  const tpl = (tplEl ? tplEl.value : "") || VISUAL_PRESETS[0].template;
   const rType = typeEl ? typeEl.value : "day_before";
   const isToday = rType === "minutes_before" || rType === "same_day";
-  const cuando = isToday ? "Hoy" : "Mañana";
-  const fechaDetalle = isToday ? "" : "lunes 30/11/2026";
-  const rendered = tpl
-    .replaceAll("{cuando}", cuando)
-    .replaceAll("{fecha_detalle}", fechaDetalle)
-    .replaceAll("{turno}", "tarde")
-    .replaceAll("{inicio}", "14:30")
-    .replaceAll("{fin}", "22:30")
-    .replaceAll("{trabajadora}", workerEl ? workerEl.value : "ADYNA")
-    .replaceAll("{fecha}", "30/11/2026")
-    .replace(/\s+/g, " ")
-    .trim();
+  const workerName = workerEl ? workerEl.value : "ADYNA";
+  const rendered = formatPreviewMessage(tpl, isToday, workerName).replace(/\*/g, "");
   previewEl.textContent = rendered;
 }
 
@@ -1492,17 +1586,33 @@ document.addEventListener("DOMContentLoaded", () => {
     const fixedTime = document.getElementById("ruleFixedTime")?.value || "14:00";
     const minutesBefore = Number(document.getElementById("ruleMinutes")?.value || 30);
     const repeat = document.getElementById("ruleRepeat")?.value || "all_matching";
-    const template = (document.getElementById("ruleTemplate")?.value || "").trim();
+    const template = (document.getElementById("ruleTemplate")?.value || "").trim() || VISUAL_PRESETS[0].template;
 
-    rules.push({
-      id: "rule-" + Date.now(),
-      enabled: true,
-      type,
-      fixedTime,
-      minutesBefore,
-      repeat,
-      template
-    });
+    if (editingRuleId) {
+      const idx = rules.findIndex(item => item.id === editingRuleId);
+      if (idx >= 0) {
+        rules[idx] = {
+          ...rules[idx],
+          type,
+          fixedTime,
+          minutesBefore,
+          repeat,
+          template
+        };
+      }
+      setRuleFormMode(null);
+    } else {
+      rules.push({
+        id: "rule-" + Date.now(),
+        enabled: true,
+        type,
+        fixedTime,
+        minutesBefore,
+        repeat,
+        template
+      });
+    }
+
     saveState();
     renderRules();
     renderActiveReminderShiftsTable();
@@ -1510,6 +1620,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   bindClick("btnResetDefaultRules", () => {
     rules = JSON.parse(JSON.stringify(DEFAULT_RULES));
+    setRuleFormMode(null);
     saveState();
     renderRules();
     renderActiveReminderShiftsTable();
