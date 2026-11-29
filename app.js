@@ -734,3 +734,758 @@ async function handleDirectIcsToGoogle(file) {
 
     let gEvent;
     let sig;
+    if (/^\d{8}$/.test(valStart)) {
+      const sDate = `${valStart.slice(0, 4)}-${valStart.slice(4, 6)}-${valStart.slice(6, 8)}`;
+      const eDate = /^\d{8}$/.test(valEnd)
+        ? `${valEnd.slice(0, 4)}-${valEnd.slice(4, 6)}-${valEnd.slice(6, 8)}`
+        : addOneDay(sDate);
+      sig = `${summary.toLowerCase()}__${sDate}`;
+      gEvent = { summary, description, transparency: "transparent", start: { date: sDate }, end: { date: eDate } };
+    } else {
+      const mStart = valStart.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/);
+      const mEnd = valEnd.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/);
+      if (!mStart) continue;
+      const startDtStr = `${mStart[1]}-${mStart[2]}-${mStart[3]}T${mStart[4]}:${mStart[5]}:00`;
+      const endDtStr = mEnd
+        ? `${mEnd[1]}-${mEnd[2]}-${mEnd[3]}T${mEnd[4]}:${mEnd[5]}:00`
+        : `${mStart[1]}-${mStart[2]}-${mStart[3]}T${mStart[4]}:${mStart[5]}:00`;
+      sig = `${summary.toLowerCase()}__${startDtStr}`;
+      gEvent = {
+        summary,
+        description,
+        start: { dateTime: startDtStr, timeZone: "Europe/Madrid" },
+        end: { dateTime: endDtStr, timeZone: "Europe/Madrid" }
+      };
+    }
+
+    if (existingSigs.has(sig)) continue;
+    const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(targetCalId)}/events`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${googleAccessToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(gEvent)
+    });
+    if (res.ok) {
+      existingSigs.add(sig);
+      added++;
+    }
+  }
+
+  if (statusEl) statusEl.textContent = `✅ Archivo .ics procesado: ${added} eventos añadidos sin duplicados.`;
+}
+
+function escapeIcs(str) {
+  return String(str || "")
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\n/g, "\\n");
+}
+
+function getDtstamp() {
+  return new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+}
+
+function getVtimezoneBlock() {
+  return [
+    "BEGIN:VTIMEZONE",
+    "TZID:Europe/Madrid",
+    "X-LIC-LOCATION:Europe/Madrid",
+    "BEGIN:STANDARD",
+    "TZOFFSETFROM:+0200",
+    "TZOFFSETTO:+0100",
+    "TZNAME:CET",
+    "DTSTART:19701025T030000",
+    "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU",
+    "END:STANDARD",
+    "BEGIN:DAYLIGHT",
+    "TZOFFSETFROM:+0100",
+    "TZOFFSETTO:+0200",
+    "TZNAME:CEST",
+    "DTSTART:19700329T020000",
+    "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU",
+    "END:DAYLIGHT",
+    "END:VTIMEZONE"
+  ];
+}
+
+function generateAllDayIcs(calName, items) {
+  const dtstamp = getDtstamp();
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//TurnosBot PWA//AllDay//ES",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    `X-WR-CALNAME:${escapeIcs(calName)}`,
+    "X-WR-TIMEZONE:Europe/Madrid"
+  ];
+  items.forEach((it, idx) => {
+    const ymdStart = normalizeIsoDate(it.fecha).replace(/-/g, "");
+    const ymdEnd = addOneDay(it.fecha).replace(/-/g, "");
+    lines.push(
+      "BEGIN:VEVENT",
+      `UID:allday-${ymdStart}-${idx + 1}@turnosbot.pwa`,
+      `DTSTAMP:${dtstamp}`,
+      `DTSTART;VALUE=DATE:${ymdStart}`,
+      `DTEND;VALUE=DATE:${ymdEnd}`,
+      `SUMMARY:${escapeIcs(it.title)}`,
+      `DESCRIPTION:${escapeIcs(it.desc)}`,
+      "TRANSP:TRANSPARENT",
+      "END:VEVENT"
+    );
+  });
+  lines.push("END:VCALENDAR");
+  return lines.join("\r\n") + "\r\n";
+}
+
+function generateTimedIcs(calName, shiftItems, includeWorkerInDesc) {
+  const dtstamp = getDtstamp();
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//TurnosBot PWA//Timed//ES",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    `X-WR-CALNAME:${escapeIcs(calName)}`,
+    "X-WR-TIMEZONE:Europe/Madrid",
+    ...getVtimezoneBlock()
+  ];
+  shiftItems.forEach((s, idx) => {
+    const ymd = normalizeIsoDate(s.fecha).replace(/-/g, "");
+    const hi = String(s.hora_inicio || "06:30").replace(":", "") + "00";
+    const hf = String(s.hora_fin || "14:30").replace(":", "") + "00";
+    const summary = `Turno ${s.turno} - ${s.trabajadora}`;
+    const parts = [];
+    if (includeWorkerInDesc) parts.push(`Trabajadora: ${s.trabajadora}`);
+    parts.push(`Turno: ${s.turno}`, `Ciclo: ${s.ciclo}`, `Día: ${s.dia_semana}`);
+    if (s.observaciones) parts.push(`Obs: ${s.observaciones}`);
+
+    lines.push(
+      "BEGIN:VEVENT",
+      `UID:shift-${ymd}-${hi}-${String(s.trabajadora || "").toLowerCase()}-${idx + 1}@turnosbot.pwa`,
+      `DTSTAMP:${dtstamp}`,
+      `DTSTART;TZID=Europe/Madrid:${ymd}T${hi}`,
+      `DTEND;TZID=Europe/Madrid:${ymd}T${hf}`,
+      `SUMMARY:${escapeIcs(summary)}`,
+      `DESCRIPTION:${escapeIcs(parts.join(" | "))}`,
+      "END:VEVENT"
+    );
+  });
+  lines.push("END:VCALENDAR");
+  return lines.join("\r\n") + "\r\n";
+}
+
+function triggerDownload(filename, content, mime = "text/calendar;charset=utf-8") {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function getMadridNowIsoAndMinutes() {
+  const fmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Madrid",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  });
+  const parts = {};
+  fmt.formatToParts(new Date()).forEach(p => { parts[p.type] = p.value; });
+  return {
+    isoDate: `${parts.year}-${parts.month}-${parts.day}`,
+    minutesOfDay: Number(parts.hour) * 60 + Number(parts.minute)
+  };
+}
+
+function isShiftPast(shift, nowInfo) {
+  if (!shift || !shift.fecha) return false;
+  const iso = normalizeIsoDate(shift.fecha);
+  if (iso < nowInfo.isoDate) return true;
+  if (iso > nowInfo.isoDate) return false;
+  const [eh, em] = String(shift.hora_fin || shift.hora_inicio || "23:59").split(":").map(Number);
+  const endMins = (Number.isFinite(eh) ? eh : 23) * 60 + (Number.isFinite(em) ? em : 59);
+  return endMins <= nowInfo.minutesOfDay;
+}
+
+function orderShiftsNextFirst(list) {
+  const nowInfo = getMadridNowIsoAndMinutes();
+  const upcoming = [];
+  const past = [];
+  const pastIds = new Set();
+
+  list.forEach(s => {
+    if (isShiftPast(s, nowInfo)) {
+      past.push(s);
+      pastIds.add(s.id);
+    } else {
+      upcoming.push(s);
+    }
+  });
+
+  const byDateTime = (a, b) =>
+    String(normalizeIsoDate(a.fecha) || "").localeCompare(String(normalizeIsoDate(b.fecha) || "")) ||
+    String(a.hora_inicio || "").localeCompare(String(b.hora_inicio || ""));
+
+  upcoming.sort(byDateTime);
+  past.sort((a, b) => byDateTime(b, a));
+
+  return { upcoming, past, pastIds, nextId: upcoming[0]?.id || null };
+}
+
+function ensureTableToolbar() {
+  const actionsBar = document.querySelector(".table-actions");
+  if (!actionsBar || document.getElementById("togglePastShiftsBtn")) return;
+
+  const toggleBtn = document.createElement("button");
+  toggleBtn.id = "togglePastShiftsBtn";
+  toggleBtn.type = "button";
+  toggleBtn.className = "btn btn-sm";
+  toggleBtn.textContent = showPastShifts ? "Ocultar pasados" : "Mostrar pasados";
+  toggleBtn.addEventListener("click", () => {
+    showPastShifts = !showPastShifts;
+    toggleBtn.textContent = showPastShifts ? "Ocultar pasados" : "Mostrar pasados";
+    saveState();
+    renderShiftsTable();
+    renderActiveReminderShiftsTable();
+  });
+
+  const restoreBtn = document.createElement("button");
+  restoreBtn.id = "restoreSeedShiftsBtn";
+  restoreBtn.type = "button";
+  restoreBtn.className = "btn btn-sm";
+  restoreBtn.textContent = "↺ Restaurar turnos base";
+  restoreBtn.addEventListener("click", () => {
+    if (typeof SEED_SHIFTS !== "undefined" && Array.isArray(SEED_SHIFTS)) {
+      shifts = SEED_SHIFTS.map((s, idx) => ({
+        ...s,
+        id: s.id || `shift-${idx}`,
+        fecha: normalizeIsoDate(s.fecha),
+        fecha_es: s.fecha_es || formatEsDate(s.fecha),
+        trabajadora: String(s.trabajadora || "").toUpperCase()
+      }));
+      selectedIds = new Set(shifts.map(s => s.id));
+      saveState();
+      renderAllViews();
+    }
+  });
+
+  actionsBar.appendChild(toggleBtn);
+  actionsBar.appendChild(restoreBtn);
+}
+
+function renderCalendarsGrid() {
+  const grid = document.getElementById("calCardsGrid");
+  if (!grid) return;
+  const cals = buildFiveCalendarsData();
+  grid.innerHTML = "";
+  cals.forEach(c => {
+    const div = document.createElement("div");
+    div.className = "cal-item";
+    div.innerHTML = `
+      <div>
+        <div class="cal-item-top">
+          <span class="cal-title"><span class="cal-dot" style="background:${c.color}"></span>${c.title}</span>
+          <span class="cal-count">${c.count} ev.</span>
+        </div>
+        <p class="cal-desc" style="margin-top:6px;">${c.desc}</p>
+      </div>
+      <button class="btn btn-sm" data-cal-key="${c.key}">⬇ Descargar .ics</button>
+    `;
+    div.querySelector("button").addEventListener("click", () => {
+      triggerDownload(c.filename, c.ics);
+    });
+    grid.appendChild(div);
+  });
+}
+
+function renderShiftsTable() {
+  ensureTableToolbar();
+  const filtered = getFilteredShifts();
+  const tbody = document.getElementById("shiftsTbody");
+  if (!tbody) return;
+  tbody.innerHTML = "";
+
+  const { upcoming, past, pastIds, nextId } = orderShiftsNextFirst(filtered);
+  const rowsToShow = showPastShifts ? [...upcoming, ...past] : upcoming;
+
+  if (rowsToShow.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8">No hay turnos próximos en el rango seleccionado. Pulsa "Mostrar pasados" para ver los anteriores.</td></tr>`;
+    updateSelectedBadge();
+    return;
+  }
+
+  rowsToShow.forEach(s => {
+    const tr = document.createElement("tr");
+    const isPastRow = pastIds.has(s.id);
+    const isNextRow = s.id === nextId;
+    if (isPastRow) tr.classList.add("is-past");
+    if (isNextRow) tr.classList.add("is-next");
+
+    const checked = selectedIds.has(s.id) ? "checked" : "";
+    const nextBadge = isNextRow ? `<span class="next-pill">Siguiente</span>` : "";
+
+    tr.innerHTML = `
+      <td><input type="checkbox" class="row-chk" data-id="${s.id}" ${checked} /></td>
+      <td>${s.fecha_es || formatEsDate(s.fecha)}${nextBadge}</td>
+      <td>${s.dia_semana || "-"}</td>
+      <td><strong>${s.trabajadora}</strong></td>
+      <td>${s.turno}</td>
+      <td>${s.hora_inicio || "-"} - ${s.hora_fin || "-"}</td>
+      <td>${s.ciclo || "-"}</td>
+      <td>${s.observaciones || "-"}</td>
+    `;
+    tr.querySelector(".row-chk").addEventListener("change", e => {
+      if (e.target.checked) selectedIds.add(s.id);
+      else selectedIds.delete(s.id);
+      saveState();
+      updateSelectedBadge();
+      renderCalendarsGrid();
+      renderActiveReminderShiftsTable();
+    });
+    tbody.appendChild(tr);
+  });
+  updateSelectedBadge();
+}
+
+function renderActiveReminderShiftsTable() {
+  const workerEl = document.getElementById("workerSelect");
+  const workerName = String(workerEl ? workerEl.value : "ADYNA").toUpperCase();
+  const enabledRules = rules.filter(r => r.enabled);
+  const tbody = document.getElementById("activeReminderShiftsTbody");
+  if (!tbody) return;
+
+  const workerShifts = shifts.filter(s => String(s.trabajadora || "").toUpperCase() === workerName);
+  const selectedWorkerShifts = workerShifts.filter(s => selectedIds.has(s.id));
+  const candidateShifts = selectedWorkerShifts.length > 0 ? selectedWorkerShifts : workerShifts;
+
+  const { upcoming, past, pastIds, nextId } = orderShiftsNextFirst(candidateShifts);
+  const rowsToShow = showPastShifts ? [...upcoming, ...past] : upcoming;
+
+  tbody.innerHTML = "";
+  if (rowsToShow.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="5">No hay turnos para ${workerName}. Pulsa "Mostrar pasados" si todos han finalizado.</td></tr>`;
+    return;
+  }
+
+  const ruleSummary = enabledRules.length > 0
+    ? enabledRules.map(r => r.type === "day_before" ? `Día ant. ${r.fixedTime}h` : r.type === "minutes_before" ? `-${r.minutesBefore} min` : `Mismo día ${r.fixedTime}h`).join(" · ")
+    : "Sin reglas activas";
+
+  rowsToShow.forEach(s => {
+    const tr = document.createElement("tr");
+    const isPastRow = pastIds.has(s.id);
+    const isNextRow = s.id === nextId;
+    if (isPastRow) tr.classList.add("is-past");
+    if (isNextRow) tr.classList.add("is-next");
+
+    const nextBadge = isNextRow ? `<span class="next-pill">Toca ahora</span>` : "";
+
+    tr.innerHTML = `
+      <td>${s.fecha_es || formatEsDate(s.fecha)}${nextBadge}</td>
+      <td>${s.dia_semana || "-"}</td>
+      <td>${s.turno}</td>
+      <td>${s.hora_inicio || "-"} - ${s.hora_fin || "-"}</td>
+      <td>${isPastRow ? "Turno ya pasado" : ruleSummary}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function updateSelectedBadge() {
+  const badge = document.getElementById("selectedCountBadge");
+  if (!badge) return;
+  const filtered = getFilteredShifts();
+  const count = filtered.filter(s => selectedIds.has(s.id)).length;
+  badge.textContent = `${count} de ${filtered.length} seleccionados`;
+}
+
+function renderRules() {
+  const list = document.getElementById("rulesList");
+  if (!list) return;
+  list.innerHTML = "";
+  rules.forEach((r, idx) => {
+    const timingLabel = r.type === "day_before"
+      ? `Día anterior a las ${r.fixedTime}h`
+      : r.type === "minutes_before"
+      ? `${r.minutesBefore} minutos antes del inicio`
+      : `Mismo día a las ${r.fixedTime}h`;
+    const repeatLabel = r.repeat === "all_matching" ? "Se repite en cada turno seleccionado" : "Solo una vez";
+
+    const card = document.createElement("div");
+    card.className = "rule-card";
+    card.innerHTML = `
+      <div class="rule-info">
+        <strong>${timingLabel} · <span style="color:var(--primary)">${repeatLabel}</span></strong>
+        <span>Plantilla: "${r.template}"</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <label style="font-size:0.82rem;display:flex;align-items:center;gap:4px;">
+          <input type="checkbox" ${r.enabled ? "checked" : ""} /> Activa
+        </label>
+        <button class="btn btn-danger">Eliminar</button>
+      </div>
+    `;
+    card.querySelector("input[type=checkbox]").addEventListener("change", e => {
+      rules[idx].enabled = e.target.checked;
+      saveState();
+      renderActiveReminderShiftsTable();
+    });
+    card.querySelector(".btn-danger").addEventListener("click", () => {
+      rules.splice(idx, 1);
+      saveState();
+      renderRules();
+      renderActiveReminderShiftsTable();
+    });
+    list.appendChild(card);
+  });
+}
+
+function updatePreview() {
+  const tplEl = document.getElementById("ruleTemplate");
+  const typeEl = document.getElementById("ruleType");
+  const workerEl = document.getElementById("workerSelect");
+  const previewEl = document.getElementById("telegramPreviewMsg");
+  if (!previewEl) return;
+
+  const tpl = (tplEl ? tplEl.value : "") || "Recuerda: {cuando} {fecha_detalle} turno de {turno} de {inicio} a {fin}";
+  const rType = typeEl ? typeEl.value : "day_before";
+  const isToday = rType === "minutes_before" || rType === "same_day";
+  const cuando = isToday ? "Hoy" : "Mañana";
+  const fechaDetalle = isToday ? "" : "lunes 30/11/2026";
+  const rendered = tpl
+    .replaceAll("{cuando}", cuando)
+    .replaceAll("{fecha_detalle}", fechaDetalle)
+    .replaceAll("{turno}", "tarde")
+    .replaceAll("{inicio}", "14:30")
+    .replaceAll("{fin}", "22:30")
+    .replaceAll("{trabajadora}", workerEl ? workerEl.value : "ADYNA")
+    .replaceAll("{fecha}", "30/11/2026")
+    .replace(/\s+/g, " ")
+    .trim();
+  previewEl.textContent = rendered;
+}
+
+function renderAllViews() {
+  renderCalendarsGrid();
+  renderShiftsTable();
+  renderRules();
+  renderActiveReminderShiftsTable();
+  updatePreview();
+}
+
+function projectCycles(startMondayIso, numWeeks, startCycleNum) {
+  if (typeof CYCLES_1_3 === "undefined" || typeof CYCLES_4_6 === "undefined" || typeof MAP_1_3 === "undefined" || typeof MAP_4_6 === "undefined") {
+    alert("No están cargadas las matrices de ciclos en data.js.");
+    return;
+  }
+  const daysNames = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+  const rotOrder = [
+    { label: "1 (6)", c1: 1, c2: 6 },
+    { label: "2 (4)", c1: 2, c2: 4 },
+    { label: "3 (5)", c1: 3, c2: 5 }
+  ];
+  const startIndex = Math.max(0, rotOrder.findIndex(x => x.c1 === Number(startCycleNum)));
+  const [y, m, d] = String(startMondayIso || "2027-01-18").split("-").map(Number);
+  const baseDate = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+
+  const added = [];
+  for (let w = 0; w < numWeeks; w++) {
+    const rot = rotOrder[(startIndex + w) % 3];
+    for (let dayIdx = 0; dayIdx < 7; dayIdx++) {
+      const cur = new Date(baseDate.getTime() + (w * 7 + dayIdx) * 86400000);
+      const iso = cur.toISOString().slice(0, 10);
+      const [yy, mm, dd] = iso.split("-");
+      const fechaEs = `${dd}/${mm}/${yy}`;
+
+      ["MAÑANA", "TARDE"].forEach(tKey => {
+        const hi = tKey === "MAÑANA" ? "06:30" : "14:30";
+        const hf = tKey === "MAÑANA" ? "14:30" : "22:30";
+        const turnoCap = tKey === "MAÑANA" ? "Mañana" : "Tarde";
+        const w1 = MAP_1_3[CYCLES_1_3[rot.c1][tKey][dayIdx]];
+        const w2 = MAP_4_6[CYCLES_4_6[rot.c2][tKey][dayIdx]];
+
+        [w1, w2].forEach((trab, pos) => {
+          const newId = `proj-${iso}-${tKey}-${pos}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          added.push({
+            id: newId,
+            fecha: iso,
+            fecha_es: fechaEs,
+            dia_semana: daysNames[dayIdx],
+            ciclo: rot.label,
+            turno: turnoCap,
+            trabajadora: String(trab || "").toUpperCase(),
+            hora_inicio: hi,
+            hora_fin: hf,
+            observaciones: "Proyección automática ciclo"
+          });
+          selectedIds.add(newId);
+        });
+      });
+    }
+  }
+  shifts = shifts.concat(added);
+  saveState();
+  const toEl = document.getElementById("filterTo");
+  if (toEl && shifts.length > 0) toEl.value = shifts[shifts.length - 1].fecha;
+  renderAllViews();
+  alert(`Se han añadido ${added.length} turnos (${numWeeks} semanas) hasta el ${shifts[shifts.length - 1].fecha_es}.`);
+}
+
+function handleFileUpload(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const text = e.target.result;
+    try {
+      if (file.name.endsWith(".json")) {
+        const parsed = JSON.parse(text);
+        if (Array.isArray(parsed)) {
+          shifts = parsed.map((s, idx) => ({
+            ...s,
+            id: s.id || `json-${idx}`,
+            fecha: normalizeIsoDate(s.fecha),
+            fecha_es: s.fecha_es || formatEsDate(s.fecha),
+            trabajadora: String(s.trabajadora || "").toUpperCase()
+          }));
+          selectedIds = new Set(shifts.map(s => s.id));
+          saveState();
+          renderAllViews();
+          alert(`JSON cargado con ${shifts.length} turnos.`);
+        }
+      } else {
+        const lines = String(text || "").split(/\r?\n/).filter(l => l.trim());
+        const sep = lines[0].includes(";") ? ";" : ",";
+        const headers = lines[0].split(sep).map(h => h.trim());
+        const idxIso = headers.findIndex(h => h.toLowerCase().includes("fecha_iso"));
+        const idxFecha = headers.findIndex(h => h.toLowerCase() === "fecha");
+        const idxDia = headers.findIndex(h => h.toLowerCase().includes("día"));
+        const idxCiclo = headers.findIndex(h => h.toLowerCase().includes("ciclo"));
+        const idxTurno = headers.findIndex(h => h.toLowerCase() === "turno");
+        const idxTrab = headers.findIndex(h => h.toLowerCase().includes("trabajadora"));
+        const idxIni = headers.findIndex(h => h.toLowerCase().includes("inicio"));
+        const idxFin = headers.findIndex(h => h.toLowerCase().includes("fin"));
+        const idxEstado = headers.findIndex(h => h.toLowerCase().includes("estado"));
+        const idxObs = headers.findIndex(h => h.toLowerCase().includes("observaciones"));
+
+        const imported = [];
+        for (let i = 1; i < lines.length; i++) {
+          const cols = lines[i].split(sep).map(c => c.trim());
+          const estado = idxEstado >= 0 ? cols[idxEstado] : "";
+          const obs = idxObs >= 0 ? cols[idxObs] : "";
+          if (estado === "Tachado" || obs.toLowerCase().includes("rojo tachado")) continue;
+
+          const iso = normalizeIsoDate(cols[idxIso] || cols[idxFecha]);
+          const id = `csv-${i}-${Date.now()}`;
+          imported.push({
+            id,
+            fecha: iso,
+            fecha_es: cols[idxFecha] || formatEsDate(iso),
+            dia_semana: cols[idxDia],
+            ciclo: cols[idxCiclo],
+            turno: cols[idxTurno],
+            trabajadora: String(cols[idxTrab] || "").toUpperCase(),
+            hora_inicio: cols[idxIni],
+            hora_fin: cols[idxFin],
+            observaciones: obs
+          });
+        }
+        if (imported.length > 0) {
+          shifts = imported;
+          selectedIds = new Set(shifts.map(s => s.id));
+          saveState();
+          const fromEl = document.getElementById("filterFrom");
+          const toEl = document.getElementById("filterTo");
+          if (fromEl) fromEl.value = shifts[0].fecha;
+          if (toEl) toEl.value = shifts[shifts.length - 1].fecha;
+          renderAllViews();
+          alert(`CSV importado correctamente: ${shifts.length} turnos activos.`);
+        }
+      }
+    } catch (err) {
+      alert("Error al leer el archivo: " + err.message);
+    }
+  };
+  reader.readAsText(file, "UTF-8");
+}
+
+async function syncWithWorker(isTest = false) {
+  const urlEl = document.getElementById("workerUrl");
+  const secEl = document.getElementById("apiSecret");
+  const cid1El = document.getElementById("telegramChatId");
+  const cid2El = document.getElementById("telegramChatId2");
+  const gcidEl = document.getElementById("googleClientId");
+  const workerEl = document.getElementById("workerSelect");
+  const feedback = document.getElementById("syncFeedback");
+
+  config.workerUrl = normalizeWorkerUrl(urlEl ? urlEl.value : config.workerUrl);
+  config.apiSecret = secEl ? secEl.value.trim() : config.apiSecret;
+  config.telegramChatId = cid1El ? cid1El.value.trim() : config.telegramChatId;
+  config.telegramChatId2 = cid2El ? cid2El.value.trim() : config.telegramChatId2;
+  config.googleClientId = gcidEl ? gcidEl.value.trim() : config.googleClientId;
+  saveState();
+
+  if (!config.workerUrl || !config.telegramChatId) {
+    if (feedback) feedback.textContent = "⚠️ Introduce la URL del Worker y al menos el Chat ID principal (1).";
+    return;
+  }
+
+  const workerName = String(workerEl ? workerEl.value : "ADYNA").toUpperCase();
+  const activeShifts = shifts.filter(s => selectedIds.has(s.id) && String(s.trabajadora || "").toUpperCase() === workerName);
+  const chatIds = [config.telegramChatId, config.telegramChatId2].filter(Boolean);
+
+  const payload = {
+    action: isTest ? "test" : "sync",
+    chatId: config.telegramChatId,
+    chatIds,
+    workerName,
+    googleClientId: config.googleClientId,
+    timezone: "Europe/Madrid",
+    rules: rules.filter(r => r.enabled),
+    shifts: activeShifts
+  };
+
+  if (feedback) feedback.textContent = "Conectando con el Worker...";
+  try {
+    const res = await fetch(`${config.workerUrl}/api/sync`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${config.apiSecret}`
+      },
+      body: JSON.stringify(payload)
+    });
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); } catch (_) {
+      throw new Error(`Respuesta no JSON del servidor (HTTP ${res.status}): ${text.slice(0, 80)}`);
+    }
+    if (!res.ok) throw new Error(data.error || "Error HTTP " + res.status);
+    if (feedback) {
+      feedback.textContent = isTest
+        ? `✅ Mensaje de prueba enviado a ${chatIds.length} chat(s) de Telegram.`
+        : `✅ Sincronizados ${activeShifts.length} turnos de ${workerName} en la nube (${chatIds.length} chat(s) y ${payload.rules.length} reglas).`;
+    }
+  } catch (err) {
+    if (feedback) feedback.textContent = `❌ Error: ${err.message}`;
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  applyVersionLabels();
+  loadState();
+  syncInputsFromConfig();
+  renderAllViews();
+
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      const panel = document.getElementById(btn.dataset.tab);
+      if (panel) panel.classList.add("active");
+    });
+  });
+
+  if (sessionStorage.getItem("turnos_unlocked") === "1") {
+    showAppView();
+  } else {
+    showLockView("");
+  }
+
+  const bindClick = (id, fn) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("click", fn);
+  };
+
+  bindClick("btnUnlock", handleUnlock);
+  const unlockPass = document.getElementById("unlockPassword");
+  if (unlockPass) {
+    unlockPass.addEventListener("keydown", e => {
+      if (e.key === "Enter") handleUnlock();
+    });
+  }
+
+  bindClick("btnLockNow", () => {
+    const passInput = document.getElementById("unlockPassword");
+    if (passInput) passInput.value = "";
+    showLockView("");
+  });
+
+  bindClick("btnPullCloud", () => pullConfigFromCloud(null, null, false));
+
+  ["workerSelect", "filterFrom", "filterTo"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("change", () => renderAllViews());
+  });
+
+  bindClick("btnDownloadAll5", () => {
+    const cals = buildFiveCalendarsData();
+    cals.forEach((c, idx) => {
+      setTimeout(() => triggerDownload(c.filename, c.ics), idx * 350);
+    });
+  });
+
+  bindClick("btnConnectGoogle", () => {
+    const box = document.getElementById("oauthBox");
+    if (box) box.classList.toggle("hidden");
+  });
+  bindClick("btnGoogleAuth", initGoogleOAuth);
+  bindClick("btnSyncFromGoogle", syncEventsFromGoogle);
+  bindClick("btnPushToGoogle", pushAllFiveToGoogleCalendar);
+
+  const icsInput = document.getElementById("gcalIcsFileInput");
+  if (icsInput) {
+    icsInput.addEventListener("change", e => {
+      if (e.target.files && e.target.files[0]) handleDirectIcsToGoogle(e.target.files[0]);
+    });
+  }
+
+  bindClick("btnSelectAllShifts", () => {
+    getFilteredShifts().forEach(s => selectedIds.add(s.id));
+    saveState();
+    renderAllViews();
+  });
+
+  bindClick("btnDeselectAllShifts", () => {
+    getFilteredShifts().forEach(s => selectedIds.delete(s.id));
+    saveState();
+    renderAllViews();
+  });
+
+  const chkMaster = document.getElementById("chkMaster");
+  if (chkMaster) {
+    chkMaster.addEventListener("change", e => {
+      const check = e.target.checked;
+      getFilteredShifts().forEach(s => check ? selectedIds.add(s.id) : selectedIds.delete(s.id));
+      saveState();
+      renderAllViews();
+    });
+  }
+
+  const ruleTypeEl = document.getElementById("ruleType");
+  if (ruleTypeEl) {
+    ruleTypeEl.addEventListener("change", e => {
+      const isMins = e.target.value === "minutes_before";
+      const minsField = document.getElementById("ruleMinsField");
+      const timeField = document.getElementById("ruleTimeField");
+      if (minsField) minsField.classList.toggle("hidden", !isMins);
+      if (timeField) timeField.classList.toggle("hidden", isMins);
+      updatePreview();
+    });
+  }
+
+  const ruleTplEl = document.getElementById("ruleTemplate");
+  if (ruleTplEl) ruleTplEl.addEventListener("input", updatePreview);
+
+  bindClick("btnAddRule", () => {
+    const type = document.getElementById("ruleType
