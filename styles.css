@@ -1,4 +1,4 @@
-/* v1.2.0 - Cross-Platform PWA UI + Multi-Device Cloud Sync + 2 Telegram Chat IDs */
+/* v1.2.3 - Cross-Platform PWA UI + Editable Rules + Rich Telegram Templates */
 :root {
   --bg: #0f172a;
   --surface: #1e293b;
@@ -136,7 +136,7 @@ body {
 
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .field label { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
-.field input, .field select {
+.field input, .field select, .field textarea {
   width: 100%;
   background: var(--bg);
   color: var(--text);
@@ -144,6 +144,7 @@ body {
   border-radius: 10px;
   padding: 10px 12px;
   font-size: 0.9rem;
+  font-family: inherit;
 }
 
 .cal-grid {
@@ -244,3 +245,55 @@ tr.is-next {
   gap: 12px;
   background: var(--surface-2);
   border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  flex-wrap: wrap;
+}
+.rule-info strong { display: block; font-size: 0.92rem; }
+.rule-info span { font-size: 0.8rem; color: var(--muted); white-space: pre-line; display: block; margin-top: 4px; }
+
+.add-rule-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+}
+.add-rule-box h3 { margin: 0 0 10px; font-size: 0.95rem; }
+
+.preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.preview-box {
+  margin-top: 14px;
+  padding: 14px;
+  background: #0b141a;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+.preview-label { font-size: 0.78rem; color: var(--muted); margin-bottom: 8px; }
+.tg-bubble {
+  display: inline-block;
+  background: #1d4ed8;
+  color: #fff;
+  padding: 10px 14px;
+  border-radius: 14px 14px 14px 4px;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  white-space: pre-line;
+  max-width: 100%;
+}
+
+.upload-zone {
+  border: 2px dashed var(--border);
+  border-radius: 12px;
+  padding: 22px;
+  text-align: center;
+  background: var(--bg);
+}
+.divider { border: none; border-top: 1px solid var(--border); margin: 18px 0; }
+.small-note { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
+code { background: var(--bg); padding: 2px 6px; border-radius: 6px; color: var(--primary); font-size: 0.84rem; }
