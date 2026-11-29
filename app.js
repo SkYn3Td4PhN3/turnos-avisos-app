@@ -802,6 +802,52 @@ function triggerDownload(filename, content, mime = "text/calendar;charset=utf-8"
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function getMadridNowIsoAndMinutes() {
+  const fmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Madrid",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  });
+  const parts = {};
+  fmt.formatToParts(new Date()).forEach(p => { parts[p.type] = p.value; });
+  return {
+    isoDate: `${parts.year}-${parts.month}-${parts.day}`,
+    minutesOfDay: Number(parts.hour) * 60 + Number(parts.minute)
+  };
+}
+
+function isShiftPast(shift, nowInfo) {
+  if (!shift || !shift.fecha) return false;
+  if (shift.fecha < nowInfo.isoDate) return true;
+  if (shift.fecha > nowInfo.isoDate) return false;
+  const [eh, em] = String(shift.hora_fin || shift.hora_inicio || "23:59").split(":").map(Number);
+  const endMins = (Number.isFinite(eh) ? eh : 23) * 60 + (Number.isFinite(em) ? em : 59);
+  return endMins <= nowInfo.minutesOfDay;
+}
+
+function orderShiftsNextFirst(list) {
+  const nowInfo = getMadridNowIsoAndMinutes();
+  const upcoming = [];
+  const past = [];
+
+  list.forEach(s => {
+    if (isShiftPast(s, nowInfo)) past.push(s);
+    else upcoming.push(s);
+  });
+
+  const byDateTime = (a, b) =>
+    a.fecha.localeCompare(b.fecha) || String(a.hora_inicio || "").localeCompare(String(b.hora_inicio || ""));
+
+  upcoming.sort(byDateTime);
+  past.sort((a, b) => byDateTime(b, a));
+
+  return { upcoming, past, nextId: upcoming[0]?.id || null };
+}
+
 function renderCalendarsGrid() {
   const cals = buildFiveCalendarsData();
   const grid = document.getElementById("calCardsGrid");
@@ -831,12 +877,22 @@ function renderShiftsTable() {
   const tbody = document.getElementById("shiftsTbody");
   tbody.innerHTML = "";
 
-  filtered.forEach(s => {
+  const { upcoming, past, nextId } = orderShiftsNextFirst(filtered);
+  const ordered = [...upcoming, ...past];
+
+  ordered.forEach(s => {
     const tr = document.createElement("tr");
+    const isPastRow = past.some(p => p.id === s.id);
+    const isNextRow = s.id === nextId;
+    if (isPastRow) tr.classList.add("is-past");
+    if (isNextRow) tr.classList.add("is-next");
+
     const checked = selectedIds.has(s.id) ? "checked" : "";
+    const nextBadge = isNextRow ? `<span class="next-pill">Siguiente</span>` : "";
+
     tr.innerHTML = `
       <td><input type="checkbox" class="row-chk" data-id="${s.id}" ${checked} /></td>
-      <td>${s.fecha_es}</td>
+      <td>${s.fecha_es}${nextBadge}</td>
       <td>${s.dia_semana}</td>
       <td><strong>${s.trabajadora}</strong></td>
       <td>${s.turno}</td>
@@ -863,12 +919,12 @@ function renderActiveReminderShiftsTable() {
   const tbody = document.getElementById("activeReminderShiftsTbody");
   if (!tbody) return;
 
-  const activeWorkerShifts = shifts
-    .filter(s => selectedIds.has(s.id) && s.trabajadora === workerName)
-    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.hora_inicio.localeCompare(b.hora_inicio));
+  const activeWorkerShifts = shifts.filter(s => selectedIds.has(s.id) && s.trabajadora === workerName);
+  const { upcoming, past, nextId } = orderShiftsNextFirst(activeWorkerShifts);
+  const ordered = [...upcoming, ...past];
 
   tbody.innerHTML = "";
-  if (activeWorkerShifts.length === 0) {
+  if (ordered.length === 0) {
     tbody.innerHTML = `<tr><td colspan="5">No hay turnos seleccionados para ${workerName}.</td></tr>`;
     return;
   }
@@ -877,14 +933,21 @@ function renderActiveReminderShiftsTable() {
     ? enabledRules.map(r => r.type === "day_before" ? `Día ant. ${r.fixedTime}h` : r.type === "minutes_before" ? `-${r.minutesBefore} min` : `Mismo día ${r.fixedTime}h`).join(" · ")
     : "Sin reglas activas";
 
-  activeWorkerShifts.forEach(s => {
+  ordered.forEach(s => {
     const tr = document.createElement("tr");
+    const isPastRow = past.some(p => p.id === s.id);
+    const isNextRow = s.id === nextId;
+    if (isPastRow) tr.classList.add("is-past");
+    if (isNextRow) tr.classList.add("is-next");
+
+    const nextBadge = isNextRow ? `<span class="next-pill">Toca ahora</span>` : "";
+
     tr.innerHTML = `
-      <td>${s.fecha_es}</td>
+      <td>${s.fecha_es}${nextBadge}</td>
       <td>${s.dia_semana}</td>
       <td>${s.turno}</td>
       <td>${s.hora_inicio} - ${s.hora_fin}</td>
-      <td>${ruleSummary}</td>
+      <td>${isPastRow ? "Turno ya pasado" : ruleSummary}</td>
     `;
     tbody.appendChild(tr);
   });
