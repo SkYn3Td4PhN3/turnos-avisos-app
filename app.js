@@ -1,5 +1,5 @@
-// v1.2.4 - Turnos & Avisos Bot PWA Controller
-const APP_VERSION = "v1.2.4";
+// v1.2.5 - Turnos & Avisos Bot PWA Controller
+const APP_VERSION = "v1.2.5";
 
 const STORAGE_KEYS = {
   SHIFTS: "turnos_pwa_shifts_v1",
@@ -15,15 +15,15 @@ const DEFAULT_WORKER_URL = "https://turnos-telegram-bot.skyn3td4phn3.workers.dev
 const VISUAL_PRESETS = [
   {
     label: "✨ Tarjeta clara",
-    template: "🗓️ *Recordatorio de turno*\n• *Cuándo:* {cuando} {fecha_detalle}\n• *Turno:* {turno}\n• *Horario:* {inicio} - {fin}"
+    template: "🗓️ <b>Recordatorio de turno</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}"
   },
   {
     label: "⚡ Aviso rápido",
-    template: "⚡ *¡Turno en marcha!*\n{cuando} toca *{turno}* de *{inicio}* a *{fin}* ({trabajadora})."
+    template: "⚡ <b>¡Turno en marcha!</b>\n{cuando} toca <b>{turno}</b> de <b>{inicio}</b> a <b>{fin}</b> ({trabajadora})."
   },
   {
     label: "📌 Destacado",
-    template: "📌 *AVISO DE TURNO*\n*{cuando}* {fecha_detalle}\n🕒 *{inicio} a {fin}* · *{turno}*"
+    template: "📌 <b>AVISO DE TURNO</b>\n<b>{cuando}</b> {fecha_detalle}\n🕒 <b>{inicio} a {fin}</b> · <b>{turno}</b>"
   }
 ];
 
@@ -35,7 +35,7 @@ const DEFAULT_RULES = [
     fixedTime: "14:00",
     minutesBefore: 0,
     repeat: "all_matching",
-    template: "🗓️ *Recordatorio de turno*\n• *Cuándo:* {cuando} {fecha_detalle}\n• *Turno:* {turno}\n• *Horario:* {inicio} - {fin}"
+    template: "🗓️ <b>Recordatorio de turno</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}"
   },
   {
     id: "rule-2",
@@ -44,7 +44,7 @@ const DEFAULT_RULES = [
     fixedTime: "20:00",
     minutesBefore: 0,
     repeat: "all_matching",
-    template: "📌 *AVISO DE TURNO*\n*{cuando}* {fecha_detalle}\n🕒 *{inicio} a {fin}* · *{turno}*"
+    template: "📌 <b>AVISO DE TURNO</b>\n<b>{cuando}</b> {fecha_detalle}\n🕒 <b>{inicio} a {fin}</b> · <b>{turno}</b>"
   },
   {
     id: "rule-3",
@@ -53,7 +53,7 @@ const DEFAULT_RULES = [
     fixedTime: "",
     minutesBefore: 30,
     repeat: "all_matching",
-    template: "⚡ *¡Turno en marcha!*\n{cuando} toca *{turno}* de *{inicio}* a *{fin}* ({trabajadora})."
+    template: "⚡ <b>¡Turno en marcha!</b>\n{cuando} toca <b>{turno}</b> de <b>{inicio}</b> a <b>{fin}</b> ({trabajadora})."
   }
 ];
 
@@ -1209,7 +1209,7 @@ function renderRules() {
     card.innerHTML = `
       <div class="rule-info">
         <strong>${timingLabel} · <span style="color:var(--primary)">${repeatLabel}</span></strong>
-        <span>${r.template}</span>
+        <span>${String(r.template || "").replace(/<\/?b>/g, "").replace(/\*/g, "")}</span>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <button type="button" class="btn btn-sm btn-edit-rule">Editar</button>
@@ -1266,8 +1266,10 @@ function updatePreview() {
   const rType = typeEl ? typeEl.value : "day_before";
   const isToday = rType === "minutes_before" || rType === "same_day";
   const workerName = workerEl ? workerEl.value : "ADYNA";
-  const rendered = formatPreviewMessage(tpl, isToday, workerName).replace(/\*/g, "");
-  previewEl.textContent = rendered;
+  const withTags = formatPreviewMessage(tpl, isToday, workerName)
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/\*([^*]+)\*/g, "<b>$1</b>");
+  previewEl.innerHTML = withTags;
 }
 
 function renderAllViews() {
