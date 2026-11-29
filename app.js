@@ -1,5 +1,5 @@
-// v1.2.3 - Turnos & Avisos Bot PWA Controller
-const APP_VERSION = "v1.2.3";
+// v1.2.4 - Turnos & Avisos Bot PWA Controller
+const APP_VERSION = "v1.2.4";
 
 const STORAGE_KEYS = {
   SHIFTS: "turnos_pwa_shifts_v1",
