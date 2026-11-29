@@ -1488,4 +1488,66 @@ document.addEventListener("DOMContentLoaded", () => {
   if (ruleTplEl) ruleTplEl.addEventListener("input", updatePreview);
 
   bindClick("btnAddRule", () => {
-    const type = document.getElementById("ruleType
+    const type = document.getElementById("ruleType")?.value || "day_before";
+    const fixedTime = document.getElementById("ruleFixedTime")?.value || "14:00";
+    const minutesBefore = Number(document.getElementById("ruleMinutes")?.value || 30);
+    const repeat = document.getElementById("ruleRepeat")?.value || "all_matching";
+    const template = (document.getElementById("ruleTemplate")?.value || "").trim();
+
+    rules.push({
+      id: "rule-" + Date.now(),
+      enabled: true,
+      type,
+      fixedTime,
+      minutesBefore,
+      repeat,
+      template
+    });
+    saveState();
+    renderRules();
+    renderActiveReminderShiftsTable();
+  });
+
+  bindClick("btnResetDefaultRules", () => {
+    rules = JSON.parse(JSON.stringify(DEFAULT_RULES));
+    saveState();
+    renderRules();
+    renderActiveReminderShiftsTable();
+  });
+
+  bindClick("btnSyncWorker", () => syncWithWorker(false));
+  bindClick("btnTestTelegram", () => syncWithWorker(true));
+
+  const fileImportEl = document.getElementById("fileImportInput");
+  if (fileImportEl) {
+    fileImportEl.addEventListener("change", e => {
+      if (e.target.files && e.target.files[0]) handleFileUpload(e.target.files[0]);
+    });
+  }
+
+  bindClick("btnGenerateProjection", () => {
+    const start = document.getElementById("projStart")?.value;
+    const weeks = Number(document.getElementById("projWeeks")?.value || 6);
+    const cyc = document.getElementById("projStartCycle")?.value || "3";
+    if (start) projectCycles(start, weeks, cyc);
+  });
+
+  bindClick("btnResetSeed", () => {
+    if (typeof SEED_SHIFTS !== "undefined" && Array.isArray(SEED_SHIFTS)) {
+      shifts = SEED_SHIFTS.map((s, idx) => ({
+        ...s,
+        id: s.id || `shift-${idx}`,
+        fecha: normalizeIsoDate(s.fecha),
+        fecha_es: s.fecha_es || formatEsDate(s.fecha),
+        trabajadora: String(s.trabajadora || "").toUpperCase()
+      }));
+      selectedIds = new Set(shifts.map(s => s.id));
+      saveState();
+      const fromEl = document.getElementById("filterFrom");
+      const toEl = document.getElementById("filterTo");
+      if (fromEl) fromEl.value = "2026-11-23";
+      if (toEl) toEl.value = "2027-01-17";
+      renderAllViews();
+    }
+  });
+});
