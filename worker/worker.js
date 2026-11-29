@@ -1,26 +1,30 @@
-// v1.1.0 - Cloudflare Worker: Protected Scheduled Telegram Shift Reminders (Europe/Madrid)
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization"
-};
+// Cloudflare Worker - Turnos & Avisos Bot (Multi-Dispositivo + Hasta 2 Chat IDs + Cron 5 min)
 
-function jsonResponse(data, status = 200) {
+const MADRID_TZ = "Europe/Madrid";
+
+function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json", ...CORS_HEADERS }
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      ...extraHeaders
+    }
   });
 }
 
 function isAuthorized(request, env) {
   if (!env.SYNC_SECRET) return true;
   const auth = request.headers.get("Authorization") || "";
-  return auth === `Bearer ${env.SYNC_SECRET}`;
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : auth.trim();
+  return token === env.SYNC_SECRET;
 }
 
-function getMadridParts(dateObj = new Date()) {
+function getMadridParts(date = new Date()) {
   const fmt = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Madrid",
+    timeZone: MADRID_TZ,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -28,150 +32,268 @@ function getMadridParts(dateObj = new Date()) {
     minute: "2-digit",
     hour12: false
   });
-  const parts = {};
-  fmt.formatToParts(dateObj).forEach(p => { parts[p.type] = p.value; });
-  return {
-    isoDate: `${parts.year}-${parts.month}-${parts.day}`,
-    hhmm: `${parts.hour}:${parts.minute}`,
-    minutesOfDay: Number(parts.hour) * 60 + Number(parts.minute)
-  };
+  const map = {};
+  for (const part of fmt.formatToParts(date)) {
+    map[part.type] = part.value;
+  }
+  const isoDate = `${map.year}-${map.month}-${map.day}`;
+  const minutesOfDay = Number(map.hour) * 60 + Number(map.minute);
+  return { isoDate, minutesOfDay };
 }
 
-function addDaysIso(isoDate, days) {
+function addDaysIso(isoDate, deltaDays) {
   const [y, m, d] = isoDate.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
   return dt.toISOString().slice(0, 10);
 }
 
-function formatMessage(template, shift, cuandoLabel) {
-  const [y, m, d] = shift.fecha.split("-");
-  const fechaEs = `${d}/${m}/${y}`;
-  return template
-    .replaceAll("{cuando}", cuandoLabel)
-    .replaceAll("{turno}", shift.turno.toLowerCase())
-    .replaceAll("{inicio}", shift.hora_inicio)
-    .replaceAll("{fin}", shift.hora_fin)
-    .replaceAll("{trabajadora}", shift.trabajadora)
-    .replaceAll("{fecha}", fechaEs);
+function parseHhMmToMinutes(hhmm) {
+  if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm)) return null;
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
 }
 
-async function sendTelegram(botToken, chatId, text) {
+function formatDateEs(isoDate) {
+  const [y, m, d] = isoDate.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+function buildMessageText(template, shift, cuandoLabel, includeDateDetail) {
+  const fechaEs = shift.fecha_es || formatDateEs(shift.fecha);
+  const diaLower = (shift.dia_semana || "").toLowerCase();
+  const fechaDetalle = includeDateDetail ? `${diaLower} ${fechaEs}`.trim() : "";
+  const turnoLower = (shift.turno || "").toLowerCase();
+
+  const raw = template || "🗓️ *Recordatorio de turno*\n• *Cuándo:* {cuando} {fecha_detalle}\n• *Turno:* {turno}\n• *Horario:* {inicio} - {fin}";
+  return raw
+    .replaceAll("{cuando}", cuandoLabel)
+    .replaceAll("{fecha_detalle}", fechaDetalle)
+    .replaceAll("{turno}", turnoLower)
+    .replaceAll("{inicio}", shift.hora_inicio || "")
+    .replaceAll("{fin}", shift.hora_fin || "")
+    .replaceAll("{trabajadora}", shift.trabajadora || "")
+    .replaceAll("{fecha}", fechaEs)
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n[ \t]+/g, "\n")
+    .trim();
+}
+
+async function sendTelegramMessage(botToken, chatId, text) {
   const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
-  const res = await fetch(url, {
+
+  let res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text })
+    body: JSON.stringify({
+      chat_id: String(chatId),
+      text,
+      parse_mode: "Markdown"
+    })
   });
-  return res.json();
+
+  if (!res.ok) {
+    const plainText = text.replace(/\*/g, "");
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: String(chatId),
+        text: plainText
+      })
+    });
+  }
+
+  const bodyText = await res.text();
+  if (!res.ok) {
+    throw new Error(`Telegram API ${res.status}: ${bodyText}`);
+  }
+}
+
+function getTargetChatIds(cfg) {
+  const list = [];
+  if (Array.isArray(cfg?.chatIds)) {
+    for (const id of cfg.chatIds) {
+      const clean = String(id || "").trim();
+      if (clean && !list.includes(clean)) list.push(clean);
+    }
+  }
+  const primary = String(cfg?.chatId || "").trim();
+  if (primary && !list.includes(primary)) list.unshift(primary);
+  return list;
+}
+
+async function processScheduledReminders(env) {
+  if (!env.TURNOS_KV || !env.TELEGRAM_BOT_TOKEN) return;
+
+  const rawCfg = await env.TURNOS_KV.get("active_config");
+  if (!rawCfg) return;
+
+  const cfg = JSON.parse(rawCfg);
+  const chatIds = getTargetChatIds(cfg);
+  const rules = Array.isArray(cfg.rules) ? cfg.rules.filter(r => r.enabled) : [];
+  const shifts = Array.isArray(cfg.shifts) ? cfg.shifts : [];
+
+  if (chatIds.length === 0 || rules.length === 0 || shifts.length === 0) return;
+
+  const now = getMadridParts(new Date());
+
+  for (const rule of rules) {
+    for (const shift of shifts) {
+      if (!shift.fecha || !shift.hora_inicio) continue;
+
+      let triggerDateIso = null;
+      let triggerMinutes = null;
+      let cuandoLabel = "Hoy";
+      let includeDateDetail = false;
+
+      if (rule.type === "day_before") {
+        triggerDateIso = addDaysIso(shift.fecha, -1);
+        triggerMinutes = parseHhMmToMinutes(rule.fixedTime || "20:00");
+        cuandoLabel = "Mañana";
+        includeDateDetail = true;
+      } else if (rule.type === "same_day") {
+        triggerDateIso = shift.fecha;
+        triggerMinutes = parseHhMmToMinutes(rule.fixedTime || "08:00");
+        cuandoLabel = "Hoy";
+        includeDateDetail = false;
+      } else if (rule.type === "minutes_before") {
+        const startMins = parseHhMmToMinutes(shift.hora_inicio);
+        const minsBefore = Number(rule.minutesBefore || 30);
+        if (startMins !== null) {
+          let total = startMins - minsBefore;
+          let dayOffset = 0;
+          while (total < 0) {
+            total += 1440;
+            dayOffset -= 1;
+          }
+          triggerDateIso = addDaysIso(shift.fecha, dayOffset);
+          triggerMinutes = total;
+          cuandoLabel = "Hoy";
+          includeDateDetail = false;
+        }
+      }
+
+      if (!triggerDateIso || triggerMinutes === null) continue;
+      if (triggerDateIso !== now.isoDate) continue;
+
+      const diff = now.minutesOfDay - triggerMinutes;
+      if (diff < 0 || diff >= 5) continue;
+
+      const msgText = buildMessageText(rule.template, shift, cuandoLabel, includeDateDetail);
+
+      for (const chatId of chatIds) {
+        const dedupKey = `sent:${chatId}:${rule.id}:${shift.id}:${triggerDateIso}`;
+        const alreadySent = await env.TURNOS_KV.get(dedupKey);
+        if (alreadySent) continue;
+
+        await sendTelegramMessage(env.TELEGRAM_BOT_TOKEN, chatId, msgText);
+        await env.TURNOS_KV.put(dedupKey, new Date().toISOString(), { expirationTtl: 60 * 60 * 48 });
+      }
+    }
+  }
 }
 
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
-      return new Response(null, { headers: CORS_HEADERS });
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type, Authorization"
+        }
+      });
     }
 
     const url = new URL(request.url);
 
+    if (url.pathname === "/api/health" && request.method === "GET") {
+      return jsonResponse({
+        ok: true,
+        service: "turnos-telegram-bot",
+        version: "1.2.3",
+        madridNow: getMadridParts(new Date())
+      });
+    }
+
+    if (!isAuthorized(request, env)) {
+      return jsonResponse({ error: "No autorizado (SYNC_SECRET inválida)" }, 401);
+    }
+
     if (url.pathname === "/api/verify" && request.method === "POST") {
-      if (!isAuthorized(request, env)) {
-        return jsonResponse({ error: "No autorizado" }, 401);
+      return jsonResponse({ ok: true, authenticated: true });
+    }
+
+    if (url.pathname === "/api/config" && request.method === "GET") {
+      if (!env.TURNOS_KV) {
+        return jsonResponse({ error: "Falta binding TURNOS_KV en el Worker" }, 500);
       }
-      return jsonResponse({ ok: true });
+      const rawCfg = await env.TURNOS_KV.get("active_config");
+      const parsed = rawCfg ? JSON.parse(rawCfg) : null;
+      return jsonResponse({ ok: true, config: parsed });
     }
 
     if (url.pathname === "/api/sync" && request.method === "POST") {
-      if (!isAuthorized(request, env)) {
-        return jsonResponse({ error: "No autorizado (SYNC_SECRET incorrecto)" }, 401);
+      if (!env.TURNOS_KV) {
+        return jsonResponse({ error: "Falta binding TURNOS_KV en el Worker" }, 500);
+      }
+      if (!env.TELEGRAM_BOT_TOKEN) {
+        return jsonResponse({ error: "Falta secret TELEGRAM_BOT_TOKEN en el Worker" }, 500);
       }
 
-      const body = await request.json();
-      if (!body.chatId || !Array.isArray(body.shifts)) {
-        return jsonResponse({ error: "Faltan datos obligatorios (chatId o shifts)" }, 400);
+      const payload = await request.json();
+      const chatIds = getTargetChatIds(payload);
+      if (chatIds.length === 0) {
+        return jsonResponse({ error: "Falta chatId en la petición" }, 400);
       }
 
-      if (body.action === "test") {
-        const tgRes = await sendTelegram(
-          env.TELEGRAM_BOT_TOKEN,
-          body.chatId,
-          "✅ Conexión verificada con TurnosBot v1.1.0. Aquí recibirás tus recordatorios."
-        );
-        if (!tgRes.ok) return jsonResponse({ error: tgRes.description || "Error Telegram" }, 502);
-        return jsonResponse({ ok: true, sent: true });
+      if (payload.action === "test") {
+        const sampleShift = (Array.isArray(payload.shifts) && payload.shifts[0]) || {
+          fecha_es: "30/11/2026",
+          dia_semana: "Lunes",
+          turno: "Tarde",
+          hora_inicio: "14:30",
+          hora_fin: "22:30",
+          trabajadora: payload.workerName || "ADYNA"
+        };
+        const firstRuleTpl = (Array.isArray(payload.rules) && payload.rules[0]?.template) ||
+          "🗓️ *Recordatorio de turno*\n• *Cuándo:* {cuando} {fecha_detalle}\n• *Turno:* {turno}\n• *Horario:* {inicio} - {fin}";
+        const preview = buildMessageText(firstRuleTpl, sampleShift, "Mañana", true);
+        const testMsg = `✅ *Prueba Turnos & Avisos Bot*\n\n${preview}`;
+
+        for (const cid of chatIds) {
+          await sendTelegramMessage(env.TELEGRAM_BOT_TOKEN, cid, testMsg);
+        }
+        return jsonResponse({ ok: true, sentTest: true, chatCount: chatIds.length });
       }
 
-      await env.TURNOS_KV.put("schedule_config", JSON.stringify({
-        chatId: body.chatId,
-        workerName: body.workerName || "ADYNA",
-        rules: body.rules || [],
-        shifts: body.shifts,
+      const toStore = {
+        chatId: chatIds[0],
+        chatIds,
+        workerName: payload.workerName || "ADYNA",
+        googleClientId: payload.googleClientId || "",
+        timezone: payload.timezone || MADRID_TZ,
+        rules: Array.isArray(payload.rules) ? payload.rules : [],
+        shifts: Array.isArray(payload.shifts) ? payload.shifts : [],
         updatedAt: new Date().toISOString()
-      }));
+      };
 
-      return jsonResponse({ ok: true, count: body.shifts.length });
+      await env.TURNOS_KV.put("active_config", JSON.stringify(toStore));
+
+      return jsonResponse({
+        ok: true,
+        storedShifts: toStore.shifts.length,
+        storedRules: toStore.rules.length,
+        chatCount: chatIds.length,
+        updatedAt: toStore.updatedAt
+      });
     }
 
     return jsonResponse({ error: "Ruta no encontrada" }, 404);
   },
 
   async scheduled(event, env, ctx) {
-    const raw = await env.TURNOS_KV.get("schedule_config");
-    if (!raw) return;
-
-    const cfg = JSON.parse(raw);
-    const now = getMadridParts(new Date());
-    const tomorrowIso = addDaysIso(now.isoDate, 1);
-
-    for (const rule of cfg.rules) {
-      if (!rule.enabled) continue;
-
-      if (rule.type === "day_before" && rule.fixedTime) {
-        const [rh, rm] = rule.fixedTime.split(":").map(Number);
-        const targetMins = rh * 60 + rm;
-        if (now.minutesOfDay >= targetMins && now.minutesOfDay < targetMins + 5) {
-          const tomorrowShifts = cfg.shifts.filter(s => s.fecha === tomorrowIso);
-          for (const sh of tomorrowShifts) {
-            const sentKey = `sent:${sh.id}:${rule.id}:${now.isoDate}`;
-            if (await env.TURNOS_KV.get(sentKey)) continue;
-
-            const msg = formatMessage(rule.template, sh, "Mañana");
-            await sendTelegram(env.TELEGRAM_BOT_TOKEN, cfg.chatId, msg);
-            await env.TURNOS_KV.put(sentKey, "1", { expirationTtl: 172800 });
-          }
-        }
-      }
-
-      if (rule.type === "same_day" && rule.fixedTime) {
-        const [rh, rm] = rule.fixedTime.split(":").map(Number);
-        const targetMins = rh * 60 + rm;
-        if (now.minutesOfDay >= targetMins && now.minutesOfDay < targetMins + 5) {
-          const todayShifts = cfg.shifts.filter(s => s.fecha === now.isoDate);
-          for (const sh of todayShifts) {
-            const sentKey = `sent:${sh.id}:${rule.id}:${now.isoDate}`;
-            if (await env.TURNOS_KV.get(sentKey)) continue;
-
-            const msg = formatMessage(rule.template, sh, "Hoy");
-            await sendTelegram(env.TELEGRAM_BOT_TOKEN, cfg.chatId, msg);
-            await env.TURNOS_KV.put(sentKey, "1", { expirationTtl: 172800 });
-          }
-        }
-      }
-
-      if (rule.type === "minutes_before") {
-        const todayShifts = cfg.shifts.filter(s => s.fecha === now.isoDate);
-        for (const sh of todayShifts) {
-          const [shH, shM] = sh.hora_inicio.split(":").map(Number);
-          const triggerMins = shH * 60 + shM - Number(rule.minutesBefore || 30);
-          if (now.minutesOfDay >= triggerMins && now.minutesOfDay < triggerMins + 5) {
-            const sentKey = `sent:${sh.id}:${rule.id}:${now.isoDate}`;
-            if (await env.TURNOS_KV.get(sentKey)) continue;
-
-            const msg = formatMessage(rule.template, sh, "Hoy");
-            await sendTelegram(env.TELEGRAM_BOT_TOKEN, cfg.chatId, msg);
-            await env.TURNOS_KV.put(sentKey, "1", { expirationTtl: 172800 });
-          }
-        }
-      }
-    }
+    ctx.waitUntil(processScheduledReminders(env));
   }
 };
