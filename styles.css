@@ -215,6 +215,27 @@ table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
 th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--border); }
 th { background: var(--surface-2); position: sticky; top: 0; z-index: 1; }
 
+tr.is-past {
+  opacity: 0.42;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+tr.is-next {
+  background: rgba(56, 189, 248, 0.12);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.next-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.2);
+  color: var(--primary);
+}
+
 .rules-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
 .rule-card {
   display: flex;
@@ -223,46 +244,3 @@ th { background: var(--surface-2); position: sticky; top: 0; z-index: 1; }
   gap: 12px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px 14px;
-  flex-wrap: wrap;
-}
-.rule-info strong { display: block; font-size: 0.92rem; }
-.rule-info span { font-size: 0.8rem; color: var(--muted); }
-
-.add-rule-box {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 14px;
-}
-.add-rule-box h3 { margin: 0 0 10px; font-size: 0.95rem; }
-
-.preview-box {
-  margin-top: 14px;
-  padding: 14px;
-  background: #0b141a;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-}
-.preview-label { font-size: 0.78rem; color: var(--muted); margin-bottom: 8px; }
-.tg-bubble {
-  display: inline-block;
-  background: #1d4ed8;
-  color: #fff;
-  padding: 10px 14px;
-  border-radius: 14px 14px 14px 4px;
-  font-size: 0.92rem;
-  line-height: 1.4;
-}
-
-.upload-zone {
-  border: 2px dashed var(--border);
-  border-radius: 12px;
-  padding: 22px;
-  text-align: center;
-  background: var(--bg);
-}
-.divider { border: none; border-top: 1px solid var(--border); margin: 18px 0; }
-.small-note { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
-code { background: var(--bg); padding: 2px 6px; border-radius: 6px; color: var(--primary); font-size: 0.84rem; }
