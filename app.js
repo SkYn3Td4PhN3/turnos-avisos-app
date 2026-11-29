@@ -42,6 +42,7 @@ const DEFAULT_RULES = [
 let shifts = [];
 let selectedIds = new Set();
 let rules = [];
+let showPastShifts = true;
 let config = {
   workerUrl: DEFAULT_WORKER_URL,
   apiSecret: "",
@@ -91,7 +92,7 @@ function applyCloudConfig(cloudCfg) {
       selectedIds.add(s.id);
     });
     shifts = Array.from(mergedMap.values()).sort((a, b) =>
-      a.fecha.localeCompare(b.fecha) || a.hora_inicio.localeCompare(b.hora_inicio)
+      a.fecha.localeCompare(b.fecha) || String(a.hora_inicio || "").localeCompare(String(b.hora_inicio || ""))
     );
   }
   syncInputsFromConfig();
@@ -187,7 +188,8 @@ async function handleUnlock() {
 
 function loadState() {
   const savedShifts = localStorage.getItem(STORAGE_KEYS.SHIFTS);
-  shifts = savedShifts ? JSON.parse(savedShifts) : [...SEED_SHIFTS];
+  const parsedShifts = savedShifts ? JSON.parse(savedShifts) : null;
+  shifts = Array.isArray(parsedShifts) && parsedShifts.length > 0 ? parsedShifts : [...SEED_SHIFTS];
 
   const savedSelected = localStorage.getItem(STORAGE_KEYS.SELECTED);
   if (savedSelected) {
@@ -233,7 +235,8 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
 function getFilteredShifts() {
   const from = document.getElementById("filterFrom").value;
   const to = document.getElementById("filterTo").value;
-  return shifts.filter(s => (!from || s.fecha >= from) && (!to || s.fecha <= to));
+  const matched = shifts.filter(s => (!from || s.fecha >= from) && (!to || s.fecha <= to));
+  return matched.length > 0 ? matched : [...shifts];
 }
 
 function addOneDay(isoDate) {
@@ -833,10 +836,15 @@ function orderShiftsNextFirst(list) {
   const nowInfo = getMadridNowIsoAndMinutes();
   const upcoming = [];
   const past = [];
+  const pastIds = new Set();
 
   list.forEach(s => {
-    if (isShiftPast(s, nowInfo)) past.push(s);
-    else upcoming.push(s);
+    if (isShiftPast(s, nowInfo)) {
+      past.push(s);
+      pastIds.add(s.id);
+    } else {
+      upcoming.push(s);
+    }
   });
 
   const byDateTime = (a, b) =>
@@ -845,7 +853,39 @@ function orderShiftsNextFirst(list) {
   upcoming.sort(byDateTime);
   past.sort((a, b) => byDateTime(b, a));
 
-  return { upcoming, past, nextId: upcoming[0]?.id || null };
+  return { upcoming, past, pastIds, nextId: upcoming[0]?.id || null };
+}
+
+function ensureTableToolbar() {
+  const actionsBar = document.querySelector(".table-actions");
+  if (!actionsBar || document.getElementById("togglePastShiftsBtn")) return;
+
+  const toggleBtn = document.createElement("button");
+  toggleBtn.id = "togglePastShiftsBtn";
+  toggleBtn.type = "button";
+  toggleBtn.className = "btn btn-sm";
+  toggleBtn.textContent = showPastShifts ? "Ocultar pasados" : "Mostrar pasados";
+  toggleBtn.addEventListener("click", () => {
+    showPastShifts = !showPastShifts;
+    toggleBtn.textContent = showPastShifts ? "Ocultar pasados" : "Mostrar pasados";
+    renderShiftsTable();
+    renderActiveReminderShiftsTable();
+  });
+
+  const restoreBtn = document.createElement("button");
+  restoreBtn.id = "restoreSeedShiftsBtn";
+  restoreBtn.type = "button";
+  restoreBtn.className = "btn btn-sm";
+  restoreBtn.textContent = "↺ Restaurar turnos base";
+  restoreBtn.addEventListener("click", () => {
+    shifts = [...SEED_SHIFTS];
+    selectedIds = new Set(shifts.map(s => s.id));
+    saveState();
+    renderAllViews();
+  });
+
+  actionsBar.appendChild(toggleBtn);
+  actionsBar.appendChild(restoreBtn);
 }
 
 function renderCalendarsGrid() {
@@ -873,16 +913,23 @@ function renderCalendarsGrid() {
 }
 
 function renderShiftsTable() {
+  ensureTableToolbar();
   const filtered = getFilteredShifts();
   const tbody = document.getElementById("shiftsTbody");
   tbody.innerHTML = "";
 
-  const { upcoming, past, nextId } = orderShiftsNextFirst(filtered);
-  const ordered = [...upcoming, ...past];
+  const { upcoming, past, pastIds, nextId } = orderShiftsNextFirst(filtered);
+  const rowsToShow = showPastShifts ? [...upcoming, ...past] : upcoming;
 
-  ordered.forEach(s => {
+  if (rowsToShow.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8">No hay turnos próximos en el rango seleccionado. Pulsa "Mostrar pasados" para ver los anteriores.</td></tr>`;
+    updateSelectedBadge();
+    return;
+  }
+
+  rowsToShow.forEach(s => {
     const tr = document.createElement("tr");
-    const isPastRow = past.some(p => p.id === s.id);
+    const isPastRow = pastIds.has(s.id);
     const isNextRow = s.id === nextId;
     if (isPastRow) tr.classList.add("is-past");
     if (isNextRow) tr.classList.add("is-next");
@@ -920,11 +967,11 @@ function renderActiveReminderShiftsTable() {
   if (!tbody) return;
 
   const activeWorkerShifts = shifts.filter(s => selectedIds.has(s.id) && s.trabajadora === workerName);
-  const { upcoming, past, nextId } = orderShiftsNextFirst(activeWorkerShifts);
-  const ordered = [...upcoming, ...past];
+  const { upcoming, past, pastIds, nextId } = orderShiftsNextFirst(activeWorkerShifts);
+  const rowsToShow = showPastShifts ? [...upcoming, ...past] : upcoming;
 
   tbody.innerHTML = "";
-  if (ordered.length === 0) {
+  if (rowsToShow.length === 0) {
     tbody.innerHTML = `<tr><td colspan="5">No hay turnos seleccionados para ${workerName}.</td></tr>`;
     return;
   }
@@ -933,9 +980,9 @@ function renderActiveReminderShiftsTable() {
     ? enabledRules.map(r => r.type === "day_before" ? `Día ant. ${r.fixedTime}h` : r.type === "minutes_before" ? `-${r.minutesBefore} min` : `Mismo día ${r.fixedTime}h`).join(" · ")
     : "Sin reglas activas";
 
-  ordered.forEach(s => {
+  rowsToShow.forEach(s => {
     const tr = document.createElement("tr");
-    const isPastRow = past.some(p => p.id === s.id);
+    const isPastRow = pastIds.has(s.id);
     const isNextRow = s.id === nextId;
     if (isPastRow) tr.classList.add("is-past");
     if (isNextRow) tr.classList.add("is-next");
@@ -1105,217 +1152,4 @@ function handleFileUpload(file) {
         const idxTrab = headers.findIndex(h => h.toLowerCase().includes("trabajadora"));
         const idxIni = headers.findIndex(h => h.toLowerCase().includes("inicio"));
         const idxFin = headers.findIndex(h => h.toLowerCase().includes("fin"));
-        const idxEstado = headers.findIndex(h => h.toLowerCase().includes("estado"));
-        const idxObs = headers.findIndex(h => h.toLowerCase().includes("observaciones"));
-
-        const imported = [];
-        for (let i = 1; i < lines.length; i++) {
-          const cols = lines[i].split(sep).map(c => c.trim());
-          const estado = idxEstado >= 0 ? cols[idxEstado] : "";
-          const obs = idxObs >= 0 ? cols[idxObs] : "";
-          if (estado === "Tachado" || obs.toLowerCase().includes("rojo tachado")) continue;
-
-          const id = `csv-${i}-${Date.now()}`;
-          imported.push({
-            id,
-            fecha: cols[idxIso],
-            fecha_es: cols[idxFecha],
-            dia_semana: cols[idxDia],
-            ciclo: cols[idxCiclo],
-            turno: cols[idxTurno],
-            trabajadora: cols[idxTrab].toUpperCase(),
-            hora_inicio: cols[idxIni],
-            hora_fin: cols[idxFin],
-            observaciones: obs
-          });
-        }
-        if (imported.length > 0) {
-          shifts = imported;
-          selectedIds = new Set(shifts.map(s => s.id));
-          saveState();
-          document.getElementById("filterFrom").value = shifts[0].fecha;
-          document.getElementById("filterTo").value = shifts[shifts.length - 1].fecha;
-          renderAllViews();
-          alert(`CSV importado correctamente: ${shifts.length} turnos activos.`);
-        }
-      }
-    } catch (err) {
-      alert("Error al leer el archivo: " + err.message);
-    }
-  };
-  reader.readAsText(file, "UTF-8");
-}
-
-async function syncWithWorker(isTest = false) {
-  config.workerUrl = normalizeWorkerUrl(document.getElementById("workerUrl").value);
-  config.apiSecret = document.getElementById("apiSecret").value.trim();
-  config.telegramChatId = document.getElementById("telegramChatId").value.trim();
-  config.telegramChatId2 = document.getElementById("telegramChatId2").value.trim();
-  config.googleClientId = document.getElementById("googleClientId").value.trim();
-  saveState();
-
-  const feedback = document.getElementById("syncFeedback");
-  if (!config.workerUrl || !config.telegramChatId) {
-    feedback.textContent = "⚠️ Introduce la URL del Worker y al menos el Chat ID principal (1).";
-    return;
-  }
-
-  const workerName = document.getElementById("workerSelect").value;
-  const activeShifts = shifts.filter(s => selectedIds.has(s.id) && s.trabajadora === workerName);
-  const chatIds = [config.telegramChatId, config.telegramChatId2].filter(Boolean);
-
-  const payload = {
-    action: isTest ? "test" : "sync",
-    chatId: config.telegramChatId,
-    chatIds,
-    workerName,
-    googleClientId: config.googleClientId,
-    timezone: "Europe/Madrid",
-    rules: rules.filter(r => r.enabled),
-    shifts: activeShifts
-  };
-
-  feedback.textContent = "Conectando con el Worker...";
-  try {
-    const res = await fetch(`${config.workerUrl}/api/sync`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${config.apiSecret}`
-      },
-      body: JSON.stringify(payload)
-    });
-    const text = await res.text();
-    let data;
-    try { data = JSON.parse(text); } catch (_) {
-      throw new Error(`Respuesta no JSON del servidor (HTTP ${res.status}): ${text.slice(0, 80)}`);
-    }
-    if (!res.ok) throw new Error(data.error || "Error HTTP " + res.status);
-    feedback.textContent = isTest
-      ? `✅ Mensaje de prueba enviado a ${chatIds.length} chat(s) de Telegram.`
-      : `✅ Sincronizados ${activeShifts.length} turnos de ${workerName} en la nube (${chatIds.length} chat(s) y ${payload.rules.length} reglas).`;
-  } catch (err) {
-    feedback.textContent = `❌ Error: ${err.message}`;
-  }
-}
-
-document.addEventListener("DOMContentLoaded", () => {
-  loadState();
-  syncInputsFromConfig();
-  renderAllViews();
-
-  if (sessionStorage.getItem("turnos_unlocked") === "1") {
-    document.getElementById("lockScreen").classList.add("hidden");
-    document.getElementById("appShell").classList.remove("hidden");
-  }
-
-  document.getElementById("btnUnlock").addEventListener("click", handleUnlock);
-  document.getElementById("unlockPassword").addEventListener("keydown", e => {
-    if (e.key === "Enter") handleUnlock();
-  });
-  document.getElementById("btnLockNow").addEventListener("click", () => {
-    sessionStorage.removeItem("turnos_unlocked");
-    document.getElementById("unlockPassword").value = "";
-    document.getElementById("appShell").classList.add("hidden");
-    document.getElementById("lockScreen").classList.remove("hidden");
-  });
-
-  document.getElementById("btnPullCloud").addEventListener("click", () => pullConfigFromCloud(null, null, false));
-
-  ["workerSelect", "filterFrom", "filterTo"].forEach(id => {
-    document.getElementById(id).addEventListener("change", () => {
-      renderAllViews();
-    });
-  });
-
-  document.getElementById("btnDownloadAll5").addEventListener("click", () => {
-    const cals = buildFiveCalendarsData();
-    cals.forEach((c, idx) => {
-      setTimeout(() => triggerDownload(c.filename, c.ics), idx * 350);
-    });
-  });
-
-  document.getElementById("btnConnectGoogle").addEventListener("click", () => {
-    document.getElementById("oauthBox").classList.toggle("hidden");
-  });
-  document.getElementById("btnGoogleAuth").addEventListener("click", initGoogleOAuth);
-  document.getElementById("btnSyncFromGoogle").addEventListener("click", syncEventsFromGoogle);
-  document.getElementById("btnPushToGoogle").addEventListener("click", pushAllFiveToGoogleCalendar);
-  document.getElementById("gcalIcsFileInput").addEventListener("change", e => {
-    if (e.target.files[0]) handleDirectIcsToGoogle(e.target.files[0]);
-  });
-
-  document.getElementById("btnSelectAllShifts").addEventListener("click", () => {
-    getFilteredShifts().forEach(s => selectedIds.add(s.id));
-    saveState();
-    renderAllViews();
-  });
-
-  document.getElementById("btnDeselectAllShifts").addEventListener("click", () => {
-    getFilteredShifts().forEach(s => selectedIds.delete(s.id));
-    saveState();
-    renderAllViews();
-  });
-
-  document.getElementById("chkMaster").addEventListener("change", e => {
-    const check = e.target.checked;
-    getFilteredShifts().forEach(s => check ? selectedIds.add(s.id) : selectedIds.delete(s.id));
-    saveState();
-    renderAllViews();
-  });
-
-  document.getElementById("ruleType").addEventListener("change", e => {
-    const isMins = e.target.value === "minutes_before";
-    document.getElementById("ruleMinsField").classList.toggle("hidden", !isMins);
-    document.getElementById("ruleTimeField").classList.toggle("hidden", isMins);
-    updatePreview();
-  });
-
-  document.getElementById("ruleTemplate").addEventListener("input", updatePreview);
-
-  document.getElementById("btnAddRule").addEventListener("click", () => {
-    const type = document.getElementById("ruleType").value;
-    rules.push({
-      id: "rule-" + Date.now(),
-      enabled: true,
-      type,
-      fixedTime: document.getElementById("ruleFixedTime").value || "14:00",
-      minutesBefore: Number(document.getElementById("ruleMinutes").value || 30),
-      repeat: document.getElementById("ruleRepeat").value,
-      template: document.getElementById("ruleTemplate").value.trim()
-    });
-    saveState();
-    renderRules();
-    renderActiveReminderShiftsTable();
-  });
-
-  document.getElementById("btnResetDefaultRules").addEventListener("click", () => {
-    rules = JSON.parse(JSON.stringify(DEFAULT_RULES));
-    saveState();
-    renderRules();
-    renderActiveReminderShiftsTable();
-  });
-
-  document.getElementById("btnSyncWorker").addEventListener("click", () => syncWithWorker(false));
-  document.getElementById("btnTestTelegram").addEventListener("click", () => syncWithWorker(true));
-
-  document.getElementById("fileImportInput").addEventListener("change", e => {
-    if (e.target.files[0]) handleFileUpload(e.target.files[0]);
-  });
-
-  document.getElementById("btnGenerateProjection").addEventListener("click", () => {
-    const start = document.getElementById("projStart").value;
-    const weeks = Number(document.getElementById("projWeeks").value || 6);
-    const cyc = document.getElementById("projStartCycle").value;
-    if (start) projectCycles(start, weeks, cyc);
-  });
-
-  document.getElementById("btnResetSeed").addEventListener("click", () => {
-    shifts = [...SEED_SHIFTS];
-    selectedIds = new Set(shifts.map(s => s.id));
-    saveState();
-    document.getElementById("filterFrom").value = "2026-11-23";
-    document.getElementById("filterTo").value = "2027-01-17";
-    renderAllViews();
-  });
-});
+        const idxEstado = headers.findIndex(h => h.toLowerCase().includes("
