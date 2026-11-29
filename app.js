@@ -1,10 +1,13 @@
-// v1.2.0 - Turnos & Avisos Bot PWA Controller
+// v1.2.1 - Turnos & Avisos Bot PWA Controller
+const APP_VERSION = "v1.2.1";
+
 const STORAGE_KEYS = {
   SHIFTS: "turnos_pwa_shifts_v1",
   SELECTED: "turnos_pwa_selected_v1",
   RULES: "turnos_pwa_rules_v1",
   CONFIG: "turnos_pwa_config_v1",
-  PIN_HASH: "turnos_pwa_pin_hash_v1"
+  PIN_HASH: "turnos_pwa_pin_hash_v1",
+  SHOW_PAST: "turnos_pwa_show_past_v1"
 };
 
 const DEFAULT_WORKER_URL = "https://turnos-telegram-bot.skyn3td4phn3.workers.dev";
@@ -53,6 +56,15 @@ let config = {
 let googleAccessToken = null;
 let googleCalendarsList = [];
 
+function safeJsonParse(raw, fallback) {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw);
+  } catch (_) {
+    return fallback;
+  }
+}
+
 function normalizeWorkerUrl(rawUrl) {
   const cleaned = String(rawUrl || "").trim().replace(/^\[|\]$/g, "").replace(/\/+$/, "");
   if (!cleaned) return DEFAULT_WORKER_URL;
@@ -65,10 +77,36 @@ async function sha256Hex(str) {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
+function applyVersionLabels() {
+  document.querySelectorAll(".ver-tag").forEach(el => {
+    el.textContent = APP_VERSION;
+  });
+  document.title = `Turnos & Avisos Bot · ${APP_VERSION}`;
+}
+
+function showLockView(message = "") {
+  sessionStorage.removeItem("turnos_unlocked");
+  const errEl = document.getElementById("lockError");
+  if (errEl) errEl.textContent = message;
+  const appShell = document.getElementById("appShell");
+  const lockScreen = document.getElementById("lockScreen");
+  if (appShell) appShell.classList.add("hidden");
+  if (lockScreen) lockScreen.classList.remove("hidden");
+}
+
+function showAppView() {
+  sessionStorage.setItem("turnos_unlocked", "1");
+  const lockScreen = document.getElementById("lockScreen");
+  const appShell = document.getElementById("appShell");
+  if (lockScreen) lockScreen.classList.add("hidden");
+  if (appShell) appShell.classList.remove("hidden");
+}
+
 function applyCloudConfig(cloudCfg) {
   if (!cloudCfg || typeof cloudCfg !== "object") return;
-  if (cloudCfg.workerName) {
-    document.getElementById("workerSelect").value = cloudCfg.workerName;
+  const workerSelect = document.getElementById("workerSelect");
+  if (cloudCfg.workerName && workerSelect) {
+    workerSelect.value = cloudCfg.workerName;
   }
   if (cloudCfg.chatId) {
     config.telegramChatId = String(cloudCfg.chatId);
@@ -83,17 +121,21 @@ function applyCloudConfig(cloudCfg) {
     rules = cloudCfg.rules;
   }
   if (Array.isArray(cloudCfg.shifts) && cloudCfg.shifts.length > 0) {
-    const workerName = cloudCfg.workerName || document.getElementById("workerSelect").value;
+    const workerName = cloudCfg.workerName || (workerSelect ? workerSelect.value : "ADYNA");
     const otherShifts = shifts.filter(s => s.trabajadora !== workerName);
     const mergedMap = new Map();
     otherShifts.forEach(s => mergedMap.set(s.id, s));
     cloudCfg.shifts.forEach(s => {
-      mergedMap.set(s.id, s);
-      selectedIds.add(s.id);
+      if (s && s.id && s.fecha) {
+        mergedMap.set(s.id, s);
+        selectedIds.add(s.id);
+      }
     });
-    shifts = Array.from(mergedMap.values()).sort((a, b) =>
-      a.fecha.localeCompare(b.fecha) || String(a.hora_inicio || "").localeCompare(String(b.hora_inicio || ""))
+    const nextShifts = Array.from(mergedMap.values()).sort((a, b) =>
+      String(a.fecha || "").localeCompare(String(b.fecha || "")) ||
+      String(a.hora_inicio || "").localeCompare(String(b.hora_inicio || ""))
     );
+    if (nextShifts.length > 0) shifts = nextShifts;
   }
   syncInputsFromConfig();
   saveState();
@@ -101,12 +143,15 @@ function applyCloudConfig(cloudCfg) {
 }
 
 async function pullConfigFromCloud(secretOverride = null, urlOverride = null, silent = false) {
-  const wUrl = normalizeWorkerUrl(urlOverride || document.getElementById("workerUrl").value || config.workerUrl);
-  const secret = (secretOverride !== null ? secretOverride : (document.getElementById("apiSecret").value || config.apiSecret)).trim();
+  const workerUrlEl = document.getElementById("workerUrl");
+  const apiSecretEl = document.getElementById("apiSecret");
   const feedback = document.getElementById("syncFeedback");
 
+  const wUrl = normalizeWorkerUrl(urlOverride || (workerUrlEl ? workerUrlEl.value : "") || config.workerUrl);
+  const secret = (secretOverride !== null ? secretOverride : ((apiSecretEl ? apiSecretEl.value : "") || config.apiSecret)).trim();
+
   if (!secret) {
-    if (!silent) feedback.textContent = "⚠️ Introduce tu SYNC_SECRET para descargar la configuración de la nube.";
+    if (!silent && feedback) feedback.textContent = "⚠️ Introduce tu SYNC_SECRET para descargar la configuración de la nube.";
     return false;
   }
 
@@ -116,11 +161,11 @@ async function pullConfigFromCloud(secretOverride = null, urlOverride = null, si
       headers: { "Authorization": `Bearer ${secret}` }
     });
     if (res.status === 401) {
-      if (!silent) feedback.textContent = "❌ Clave SYNC_SECRET incorrecta al consultar la nube.";
+      if (!silent && feedback) feedback.textContent = "❌ Clave SYNC_SECRET incorrecta al consultar la nube.";
       return { unauthorized: true };
     }
     if (!res.ok) {
-      if (!silent) feedback.textContent = `⚠️ No se pudo leer la configuración de la nube (HTTP ${res.status}).`;
+      if (!silent && feedback) feedback.textContent = `⚠️ No se pudo leer la configuración de la nube (HTTP ${res.status}).`;
       return false;
     }
     const data = await res.json();
@@ -128,24 +173,27 @@ async function pullConfigFromCloud(secretOverride = null, urlOverride = null, si
       config.workerUrl = wUrl;
       config.apiSecret = secret;
       applyCloudConfig(data.config);
-      if (!silent) {
+      if (!silent && feedback) {
         feedback.textContent = `✅ Configuración cargada desde la nube (${data.config.shifts?.length || 0} turnos).`;
       }
     }
     return true;
   } catch (err) {
-    if (!silent) feedback.textContent = `⚠️ Sin conexión con el Worker para descargar: ${err.message}`;
+    if (!silent && feedback) feedback.textContent = `⚠️ Sin conexión con el Worker para descargar: ${err.message}`;
     return false;
   }
 }
 
 async function handleUnlock() {
-  const inputVal = document.getElementById("unlockPassword").value.trim();
-  const customUrl = document.getElementById("unlockWorkerUrl").value.trim();
+  const passEl = document.getElementById("unlockPassword");
+  const urlEl = document.getElementById("unlockWorkerUrl");
   const errEl = document.getElementById("lockError");
 
+  const inputVal = passEl ? passEl.value.trim() : "";
+  const customUrl = urlEl ? urlEl.value.trim() : "";
+
   if (!inputVal || inputVal.length < 4) {
-    errEl.textContent = "Introduce una clave de al menos 4 caracteres.";
+    if (errEl) errEl.textContent = "Introduce una clave de al menos 4 caracteres.";
     return;
   }
 
@@ -160,7 +208,7 @@ async function handleUnlock() {
       headers: { "Authorization": `Bearer ${inputVal}` }
     });
     if (res.status === 401) {
-      errEl.textContent = "❌ Clave incorrecta respecto al Worker.";
+      if (errEl) errEl.textContent = "❌ Clave incorrecta respecto al Worker.";
       return;
     }
     if (res.ok) {
@@ -169,7 +217,7 @@ async function handleUnlock() {
   } catch (_) {}
 
   if (!verifiedRemote && storedHash && storedHash !== enteredHash) {
-    errEl.textContent = "❌ Clave incorrecta.";
+    if (errEl) errEl.textContent = "❌ Clave incorrecta.";
     return;
   }
 
@@ -178,32 +226,36 @@ async function handleUnlock() {
   config.apiSecret = inputVal;
   saveState();
   syncInputsFromConfig();
-
-  sessionStorage.setItem("turnos_unlocked", "1");
-  document.getElementById("lockScreen").classList.add("hidden");
-  document.getElementById("appShell").classList.remove("hidden");
+  showAppView();
 
   await pullConfigFromCloud(inputVal, targetUrl, true);
 }
 
 function loadState() {
-  const savedShifts = localStorage.getItem(STORAGE_KEYS.SHIFTS);
-  const parsedShifts = savedShifts ? JSON.parse(savedShifts) : null;
-  shifts = Array.isArray(parsedShifts) && parsedShifts.length > 0 ? parsedShifts : [...SEED_SHIFTS];
+  const baseSeed = typeof SEED_SHIFTS !== "undefined" && Array.isArray(SEED_SHIFTS) ? SEED_SHIFTS : [];
+  const parsedShifts = safeJsonParse(localStorage.getItem(STORAGE_KEYS.SHIFTS), null);
+  shifts = Array.isArray(parsedShifts) && parsedShifts.length > 0 ? parsedShifts : [...baseSeed];
 
-  const savedSelected = localStorage.getItem(STORAGE_KEYS.SELECTED);
-  if (savedSelected) {
-    selectedIds = new Set(JSON.parse(savedSelected));
+  const parsedSelected = safeJsonParse(localStorage.getItem(STORAGE_KEYS.SELECTED), null);
+  if (Array.isArray(parsedSelected) && parsedSelected.length > 0) {
+    selectedIds = new Set(parsedSelected);
   } else {
     selectedIds = new Set(shifts.map(s => s.id));
   }
 
-  const savedRules = localStorage.getItem(STORAGE_KEYS.RULES);
-  rules = savedRules ? JSON.parse(savedRules) : JSON.parse(JSON.stringify(DEFAULT_RULES));
+  const parsedRules = safeJsonParse(localStorage.getItem(STORAGE_KEYS.RULES), null);
+  rules = Array.isArray(parsedRules) && parsedRules.length > 0
+    ? parsedRules
+    : JSON.parse(JSON.stringify(DEFAULT_RULES));
 
-  const savedCfg = localStorage.getItem(STORAGE_KEYS.CONFIG);
-  if (savedCfg) config = { ...config, ...JSON.parse(savedCfg) };
+  const parsedCfg = safeJsonParse(localStorage.getItem(STORAGE_KEYS.CONFIG), null);
+  if (parsedCfg && typeof parsedCfg === "object") {
+    config = { ...config, ...parsedCfg };
+  }
   config.workerUrl = normalizeWorkerUrl(config.workerUrl);
+
+  const savedPast = localStorage.getItem(STORAGE_KEYS.SHOW_PAST);
+  if (savedPast !== null) showPastShifts = savedPast === "1";
 }
 
 function saveState() {
@@ -211,42 +263,42 @@ function saveState() {
   localStorage.setItem(STORAGE_KEYS.SELECTED, JSON.stringify(Array.from(selectedIds)));
   localStorage.setItem(STORAGE_KEYS.RULES, JSON.stringify(rules));
   localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(config));
-  document.getElementById("statusPill").textContent = `${shifts.length} turnos activos`;
+  localStorage.setItem(STORAGE_KEYS.SHOW_PAST, showPastShifts ? "1" : "0");
+  const pill = document.getElementById("statusPill");
+  if (pill) pill.textContent = `${shifts.length} turnos activos · ${APP_VERSION}`;
 }
 
 function syncInputsFromConfig() {
-  document.getElementById("workerUrl").value = normalizeWorkerUrl(config.workerUrl);
-  document.getElementById("unlockWorkerUrl").value = normalizeWorkerUrl(config.workerUrl);
-  document.getElementById("apiSecret").value = config.apiSecret || "";
-  document.getElementById("telegramChatId").value = config.telegramChatId || "";
-  document.getElementById("telegramChatId2").value = config.telegramChatId2 || "";
-  document.getElementById("googleClientId").value = config.googleClientId || "";
+  const setVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.value = val;
+  };
+  setVal("workerUrl", normalizeWorkerUrl(config.workerUrl));
+  setVal("unlockWorkerUrl", normalizeWorkerUrl(config.workerUrl));
+  setVal("apiSecret", config.apiSecret || "");
+  setVal("telegramChatId", config.telegramChatId || "");
+  setVal("telegramChatId2", config.telegramChatId2 || "");
+  setVal("googleClientId", config.googleClientId || "");
 }
 
-document.querySelectorAll(".tab-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-    document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
-    btn.classList.add("active");
-    document.getElementById(btn.dataset.tab).classList.add("active");
-  });
-});
-
 function getFilteredShifts() {
-  const from = document.getElementById("filterFrom").value;
-  const to = document.getElementById("filterTo").value;
+  const fromEl = document.getElementById("filterFrom");
+  const toEl = document.getElementById("filterTo");
+  const from = fromEl ? fromEl.value : "";
+  const to = toEl ? toEl.value : "";
   const matched = shifts.filter(s => (!from || s.fecha >= from) && (!to || s.fecha <= to));
   return matched.length > 0 ? matched : [...shifts];
 }
 
 function addOneDay(isoDate) {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + 1));
+  const [y, m, d] = String(isoDate || "2026-01-01").split("-").map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + 1));
   return dt.toISOString().slice(0, 10);
 }
 
 function buildFiveCalendarsData() {
-  const worker = document.getElementById("workerSelect").value;
+  const workerEl = document.getElementById("workerSelect");
+  const worker = workerEl ? workerEl.value : "ADYNA";
   const activeFiltered = getFilteredShifts().filter(s => selectedIds.has(s.id));
 
   const workerShifts = activeFiltered.filter(s => s.trabajadora === worker);
@@ -343,17 +395,18 @@ function buildFiveCalendarsData() {
 }
 
 function initGoogleOAuth() {
-  const clientId = document.getElementById("googleClientId").value.trim();
+  const clientIdEl = document.getElementById("googleClientId");
   const statusEl = document.getElementById("oauthStatus");
+  const clientId = clientIdEl ? clientIdEl.value.trim() : "";
   if (!clientId) {
-    statusEl.textContent = "⚠️ Pega primero tu Google OAuth Client ID.";
+    if (statusEl) statusEl.textContent = "⚠️ Pega primero tu Google OAuth Client ID.";
     return;
   }
   config.googleClientId = clientId;
   saveState();
 
   if (!window.google || !google.accounts || !google.accounts.oauth2) {
-    statusEl.textContent = "⚠️ No se pudo cargar Google Identity Services (revisa conexión).";
+    if (statusEl) statusEl.textContent = "⚠️ No se pudo cargar Google Identity Services (revisa conexión).";
     return;
   }
 
@@ -362,11 +415,11 @@ function initGoogleOAuth() {
     scope: "https://www.googleapis.com/auth/calendar",
     callback: async (tokenResponse) => {
       if (tokenResponse.error) {
-        statusEl.textContent = "❌ Error OAuth: " + tokenResponse.error;
+        if (statusEl) statusEl.textContent = "❌ Error OAuth: " + tokenResponse.error;
         return;
       }
       googleAccessToken = tokenResponse.access_token;
-      statusEl.textContent = "Cargando tus calendarios de Google...";
+      if (statusEl) statusEl.textContent = "Cargando tus calendarios de Google...";
       await fetchUserGoogleCalendars();
     }
   });
@@ -384,36 +437,36 @@ async function fetchUserGoogleCalendars() {
     googleCalendarsList = (data.items || []).filter(c => c.accessRole === "owner" || c.accessRole === "writer");
 
     const mapGrid = document.getElementById("googleMappingGrid");
-    mapGrid.innerHTML = "";
-    const fiveCals = buildFiveCalendarsData();
+    if (mapGrid) {
+      mapGrid.innerHTML = "";
+      const fiveCals = buildFiveCalendarsData();
+      const calOptions = googleCalendarsList.map(gc => `<option value="${gc.id}">${gc.summary}</option>`).join("");
+      const importSelect = document.getElementById("gcalImportTarget");
+      if (importSelect) importSelect.innerHTML = calOptions;
 
-    const calOptions = googleCalendarsList
-      .map(gc => `<option value="${gc.id}">${gc.summary}</option>`)
-      .join("");
-    const importSelect = document.getElementById("gcalImportTarget");
-    importSelect.innerHTML = calOptions;
+      fiveCals.forEach(fc => {
+        const div = document.createElement("div");
+        div.className = "field";
+        const optionsHtml = [
+          `<option value="__CREATE__">+ Crear "${fc.defaultCalName}"</option>`,
+          ...googleCalendarsList.map(gc => {
+            const selected = gc.summary.toLowerCase() === fc.defaultCalName.toLowerCase() ? "selected" : "";
+            return `<option value="${gc.id}" ${selected}>${gc.summary}</option>`;
+          })
+        ].join("");
+        div.innerHTML = `
+          <label>${fc.title} (${fc.count} ev.)</label>
+          <select class="gcal-map-select" data-cal-key="${fc.key}">${optionsHtml}</select>
+        `;
+        mapGrid.appendChild(div);
+      });
+    }
 
-    fiveCals.forEach(fc => {
-      const div = document.createElement("div");
-      div.className = "field";
-      const optionsHtml = [
-        `<option value="__CREATE__">+ Crear "${fc.defaultCalName}"</option>`,
-        ...googleCalendarsList.map(gc => {
-          const selected = gc.summary.toLowerCase() === fc.defaultCalName.toLowerCase() ? "selected" : "";
-          return `<option value="${gc.id}" ${selected}>${gc.summary}</option>`;
-        })
-      ].join("");
-      div.innerHTML = `
-        <label>${fc.title} (${fc.count} ev.)</label>
-        <select class="gcal-map-select" data-cal-key="${fc.key}">${optionsHtml}</select>
-      `;
-      mapGrid.appendChild(div);
-    });
-
-    document.getElementById("googleCalMappingBox").classList.remove("hidden");
-    statusEl.textContent = `✅ Conectado (${googleCalendarsList.length} calendarios disponibles).`;
+    const mappingBox = document.getElementById("googleCalMappingBox");
+    if (mappingBox) mappingBox.classList.remove("hidden");
+    if (statusEl) statusEl.textContent = `✅ Conectado (${googleCalendarsList.length} calendarios disponibles).`;
   } catch (err) {
-    statusEl.textContent = "❌ " + err.message;
+    if (statusEl) statusEl.textContent = "❌ " + err.message;
   }
 }
 
@@ -441,12 +494,12 @@ async function listExistingEventSignatures(calendarId) {
 async function syncEventsFromGoogle() {
   const statusEl = document.getElementById("oauthStatus");
   if (!googleAccessToken) {
-    statusEl.textContent = "⚠️ Autoriza primero tu cuenta de Google.";
+    if (statusEl) statusEl.textContent = "⚠️ Autoriza primero tu cuenta de Google.";
     return;
   }
   const selects = document.querySelectorAll(".gcal-map-select");
   let importedCount = 0;
-  statusEl.textContent = "Leyendo eventos existentes desde tus calendarios de Google...";
+  if (statusEl) statusEl.textContent = "Leyendo eventos existentes desde tus calendarios de Google...";
 
   try {
     for (const sel of selects) {
@@ -519,16 +572,16 @@ async function syncEventsFromGoogle() {
     }
     saveState();
     renderAllViews();
-    statusEl.textContent = `✅ Sincronización desde Google completada (${importedCount} turnos nuevos añadidos sin duplicados).`;
+    if (statusEl) statusEl.textContent = `✅ Sincronización desde Google completada (${importedCount} turnos nuevos añadidos sin duplicados).`;
   } catch (err) {
-    statusEl.textContent = "❌ Error al leer desde Google: " + err.message;
+    if (statusEl) statusEl.textContent = "❌ Error al leer desde Google: " + err.message;
   }
 }
 
 async function pushAllFiveToGoogleCalendar() {
   const statusEl = document.getElementById("oauthStatus");
   if (!googleAccessToken) {
-    statusEl.textContent = "⚠️ Autoriza primero tu cuenta de Google.";
+    if (statusEl) statusEl.textContent = "⚠️ Autoriza primero tu cuenta de Google.";
     return;
   }
 
@@ -539,7 +592,7 @@ async function pushAllFiveToGoogleCalendar() {
 
   let totalInserted = 0;
   let totalSkipped = 0;
-  statusEl.textContent = "Comprobando calendarios y evitando duplicados...";
+  if (statusEl) statusEl.textContent = "Comprobando calendarios y evitando duplicados...";
 
   try {
     for (const fc of fiveCals) {
@@ -609,17 +662,18 @@ async function pushAllFiveToGoogleCalendar() {
         totalInserted++;
       }
     }
-    statusEl.textContent = `🎉 ¡Completado! ${totalInserted} eventos añadidos y ${totalSkipped} duplicados omitidos.`;
+    if (statusEl) statusEl.textContent = `🎉 ¡Completado! ${totalInserted} eventos añadidos y ${totalSkipped} duplicados omitidos.`;
   } catch (err) {
-    statusEl.textContent = `❌ Error: ${err.message}`;
+    if (statusEl) statusEl.textContent = `❌ Error: ${err.message}`;
   }
 }
 
 async function handleDirectIcsToGoogle(file) {
   const statusEl = document.getElementById("oauthStatus");
-  const targetCalId = document.getElementById("gcalImportTarget").value;
+  const targetSel = document.getElementById("gcalImportTarget");
+  const targetCalId = targetSel ? targetSel.value : "";
   if (!googleAccessToken || !targetCalId) {
-    statusEl.textContent = "⚠️ Conecta Google y elige el calendario destino antes de importar el .ics.";
+    if (statusEl) statusEl.textContent = "⚠️ Conecta Google y elige el calendario destino antes de importar el .ics.";
     return;
   }
 
@@ -628,7 +682,7 @@ async function handleDirectIcsToGoogle(file) {
   const existingSigs = await listExistingEventSignatures(targetCalId);
   let added = 0;
 
-  statusEl.textContent = `Importando ${blocks.length} eventos del archivo .ics a Google Calendar...`;
+  if (statusEl) statusEl.textContent = `Importando ${blocks.length} eventos del archivo .ics a Google Calendar...`;
 
   for (const rawBlock of blocks) {
     const getField = (prefix) => {
@@ -688,7 +742,7 @@ async function handleDirectIcsToGoogle(file) {
     }
   }
 
-  statusEl.textContent = `✅ Archivo .ics procesado: ${added} eventos añadidos sin duplicados.`;
+  if (statusEl) statusEl.textContent = `✅ Archivo .ics procesado: ${added} eventos añadidos sin duplicados.`;
 }
 
 function escapeIcs(str) {
@@ -848,7 +902,8 @@ function orderShiftsNextFirst(list) {
   });
 
   const byDateTime = (a, b) =>
-    a.fecha.localeCompare(b.fecha) || String(a.hora_inicio || "").localeCompare(String(b.hora_inicio || ""));
+    String(a.fecha || "").localeCompare(String(b.fecha || "")) ||
+    String(a.hora_inicio || "").localeCompare(String(b.hora_inicio || ""));
 
   upcoming.sort(byDateTime);
   past.sort((a, b) => byDateTime(b, a));
@@ -868,6 +923,7 @@ function ensureTableToolbar() {
   toggleBtn.addEventListener("click", () => {
     showPastShifts = !showPastShifts;
     toggleBtn.textContent = showPastShifts ? "Ocultar pasados" : "Mostrar pasados";
+    saveState();
     renderShiftsTable();
     renderActiveReminderShiftsTable();
   });
@@ -878,10 +934,12 @@ function ensureTableToolbar() {
   restoreBtn.className = "btn btn-sm";
   restoreBtn.textContent = "↺ Restaurar turnos base";
   restoreBtn.addEventListener("click", () => {
-    shifts = [...SEED_SHIFTS];
-    selectedIds = new Set(shifts.map(s => s.id));
-    saveState();
-    renderAllViews();
+    if (typeof SEED_SHIFTS !== "undefined" && Array.isArray(SEED_SHIFTS)) {
+      shifts = [...SEED_SHIFTS];
+      selectedIds = new Set(shifts.map(s => s.id));
+      saveState();
+      renderAllViews();
+    }
   });
 
   actionsBar.appendChild(toggleBtn);
@@ -889,8 +947,9 @@ function ensureTableToolbar() {
 }
 
 function renderCalendarsGrid() {
-  const cals = buildFiveCalendarsData();
   const grid = document.getElementById("calCardsGrid");
+  if (!grid) return;
+  const cals = buildFiveCalendarsData();
   grid.innerHTML = "";
   cals.forEach(c => {
     const div = document.createElement("div");
@@ -916,6 +975,7 @@ function renderShiftsTable() {
   ensureTableToolbar();
   const filtered = getFilteredShifts();
   const tbody = document.getElementById("shiftsTbody");
+  if (!tbody) return;
   tbody.innerHTML = "";
 
   const { upcoming, past, pastIds, nextId } = orderShiftsNextFirst(filtered);
@@ -939,12 +999,12 @@ function renderShiftsTable() {
 
     tr.innerHTML = `
       <td><input type="checkbox" class="row-chk" data-id="${s.id}" ${checked} /></td>
-      <td>${s.fecha_es}${nextBadge}</td>
-      <td>${s.dia_semana}</td>
+      <td>${s.fecha_es || s.fecha}${nextBadge}</td>
+      <td>${s.dia_semana || "-"}</td>
       <td><strong>${s.trabajadora}</strong></td>
       <td>${s.turno}</td>
       <td>${s.hora_inicio} - ${s.hora_fin}</td>
-      <td>${s.ciclo}</td>
+      <td>${s.ciclo || "-"}</td>
       <td>${s.observaciones || "-"}</td>
     `;
     tr.querySelector(".row-chk").addEventListener("change", e => {
@@ -961,7 +1021,8 @@ function renderShiftsTable() {
 }
 
 function renderActiveReminderShiftsTable() {
-  const workerName = document.getElementById("workerSelect").value;
+  const workerEl = document.getElementById("workerSelect");
+  const workerName = workerEl ? workerEl.value : "ADYNA";
   const enabledRules = rules.filter(r => r.enabled);
   const tbody = document.getElementById("activeReminderShiftsTbody");
   if (!tbody) return;
@@ -990,8 +1051,8 @@ function renderActiveReminderShiftsTable() {
     const nextBadge = isNextRow ? `<span class="next-pill">Toca ahora</span>` : "";
 
     tr.innerHTML = `
-      <td>${s.fecha_es}${nextBadge}</td>
-      <td>${s.dia_semana}</td>
+      <td>${s.fecha_es || s.fecha}${nextBadge}</td>
+      <td>${s.dia_semana || "-"}</td>
       <td>${s.turno}</td>
       <td>${s.hora_inicio} - ${s.hora_fin}</td>
       <td>${isPastRow ? "Turno ya pasado" : ruleSummary}</td>
@@ -1001,13 +1062,16 @@ function renderActiveReminderShiftsTable() {
 }
 
 function updateSelectedBadge() {
+  const badge = document.getElementById("selectedCountBadge");
+  if (!badge) return;
   const filtered = getFilteredShifts();
   const count = filtered.filter(s => selectedIds.has(s.id)).length;
-  document.getElementById("selectedCountBadge").textContent = `${count} de ${filtered.length} seleccionados`;
+  badge.textContent = `${count} de ${filtered.length} seleccionados`;
 }
 
 function renderRules() {
   const list = document.getElementById("rulesList");
+  if (!list) return;
   list.innerHTML = "";
   rules.forEach((r, idx) => {
     const timingLabel = r.type === "day_before"
@@ -1047,8 +1111,14 @@ function renderRules() {
 }
 
 function updatePreview() {
-  const tpl = document.getElementById("ruleTemplate").value || "Recuerda: {cuando} {fecha_detalle} turno de {turno} de {inicio} a {fin}";
-  const rType = document.getElementById("ruleType").value;
+  const tplEl = document.getElementById("ruleTemplate");
+  const typeEl = document.getElementById("ruleType");
+  const workerEl = document.getElementById("workerSelect");
+  const previewEl = document.getElementById("telegramPreviewMsg");
+  if (!previewEl) return;
+
+  const tpl = (tplEl ? tplEl.value : "") || "Recuerda: {cuando} {fecha_detalle} turno de {turno} de {inicio} a {fin}";
+  const rType = typeEl ? typeEl.value : "day_before";
   const isToday = rType === "minutes_before" || rType === "same_day";
   const cuando = isToday ? "Hoy" : "Mañana";
   const fechaDetalle = isToday ? "" : "lunes 30/11/2026";
@@ -1058,11 +1128,11 @@ function updatePreview() {
     .replaceAll("{turno}", "tarde")
     .replaceAll("{inicio}", "14:30")
     .replaceAll("{fin}", "22:30")
-    .replaceAll("{trabajadora}", document.getElementById("workerSelect").value)
+    .replaceAll("{trabajadora}", workerEl ? workerEl.value : "ADYNA")
     .replaceAll("{fecha}", "30/11/2026")
     .replace(/\s+/g, " ")
     .trim();
-  document.getElementById("telegramPreviewMsg").textContent = rendered;
+  previewEl.textContent = rendered;
 }
 
 function renderAllViews() {
@@ -1074,15 +1144,19 @@ function renderAllViews() {
 }
 
 function projectCycles(startMondayIso, numWeeks, startCycleNum) {
+  if (typeof CYCLES_1_3 === "undefined" || typeof CYCLES_4_6 === "undefined" || typeof MAP_1_3 === "undefined" || typeof MAP_4_6 === "undefined") {
+    alert("No están cargadas las matrices de ciclos en data.js.");
+    return;
+  }
   const daysNames = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
   const rotOrder = [
     { label: "1 (6)", c1: 1, c2: 6 },
     { label: "2 (4)", c1: 2, c2: 4 },
     { label: "3 (5)", c1: 3, c2: 5 }
   ];
-  const startIndex = rotOrder.findIndex(x => x.c1 === Number(startCycleNum));
-  const [y, m, d] = startMondayIso.split("-").map(Number);
-  const baseDate = new Date(Date.UTC(y, m - 1, d));
+  const startIndex = Math.max(0, rotOrder.findIndex(x => x.c1 === Number(startCycleNum)));
+  const [y, m, d] = String(startMondayIso || "2027-01-18").split("-").map(Number);
+  const baseDate = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
 
   const added = [];
   for (let w = 0; w < numWeeks; w++) {
@@ -1121,7 +1195,8 @@ function projectCycles(startMondayIso, numWeeks, startCycleNum) {
   }
   shifts = shifts.concat(added);
   saveState();
-  document.getElementById("filterTo").value = shifts[shifts.length - 1].fecha;
+  const toEl = document.getElementById("filterTo");
+  if (toEl && shifts.length > 0) toEl.value = shifts[shifts.length - 1].fecha;
   renderAllViews();
   alert(`Se han añadido ${added.length} turnos (${numWeeks} semanas) hasta el ${shifts[shifts.length - 1].fecha_es}.`);
 }
@@ -1141,7 +1216,7 @@ function handleFileUpload(file) {
           alert(`JSON cargado con ${shifts.length} turnos.`);
         }
       } else {
-        const lines = text.split(/\r?\n/).filter(l => l.trim());
+        const lines = String(text || "").split(/\r?\n/).filter(l => l.trim());
         const sep = lines[0].includes(";") ? ";" : ",";
         const headers = lines[0].split(sep).map(h => h.trim());
         const idxIso = headers.findIndex(h => h.toLowerCase().includes("fecha_iso"));
@@ -1152,4 +1227,273 @@ function handleFileUpload(file) {
         const idxTrab = headers.findIndex(h => h.toLowerCase().includes("trabajadora"));
         const idxIni = headers.findIndex(h => h.toLowerCase().includes("inicio"));
         const idxFin = headers.findIndex(h => h.toLowerCase().includes("fin"));
-        const idxEstado = headers.findIndex(h => h.toLowerCase().includes("
+        const idxEstado = headers.findIndex(h => h.toLowerCase().includes("estado"));
+        const idxObs = headers.findIndex(h => h.toLowerCase().includes("observaciones"));
+
+        const imported = [];
+        for (let i = 1; i < lines.length; i++) {
+          const cols = lines[i].split(sep).map(c => c.trim());
+          const estado = idxEstado >= 0 ? cols[idxEstado] : "";
+          const obs = idxObs >= 0 ? cols[idxObs] : "";
+          if (estado === "Tachado" || obs.toLowerCase().includes("rojo tachado")) continue;
+
+          const id = `csv-${i}-${Date.now()}`;
+          imported.push({
+            id,
+            fecha: cols[idxIso],
+            fecha_es: cols[idxFecha],
+            dia_semana: cols[idxDia],
+            ciclo: cols[idxCiclo],
+            turno: cols[idxTurno],
+            trabajadora: String(cols[idxTrab] || "").toUpperCase(),
+            hora_inicio: cols[idxIni],
+            hora_fin: cols[idxFin],
+            observaciones: obs
+          });
+        }
+        if (imported.length > 0) {
+          shifts = imported;
+          selectedIds = new Set(shifts.map(s => s.id));
+          saveState();
+          const fromEl = document.getElementById("filterFrom");
+          const toEl = document.getElementById("filterTo");
+          if (fromEl) fromEl.value = shifts[0].fecha;
+          if (toEl) toEl.value = shifts[shifts.length - 1].fecha;
+          renderAllViews();
+          alert(`CSV importado correctamente: ${shifts.length} turnos activos.`);
+        }
+      }
+    } catch (err) {
+      alert("Error al leer el archivo: " + err.message);
+    }
+  };
+  reader.readAsText(file, "UTF-8");
+}
+
+async function syncWithWorker(isTest = false) {
+  const urlEl = document.getElementById("workerUrl");
+  const secEl = document.getElementById("apiSecret");
+  const cid1El = document.getElementById("telegramChatId");
+  const cid2El = document.getElementById("telegramChatId2");
+  const gcidEl = document.getElementById("googleClientId");
+  const workerEl = document.getElementById("workerSelect");
+  const feedback = document.getElementById("syncFeedback");
+
+  config.workerUrl = normalizeWorkerUrl(urlEl ? urlEl.value : config.workerUrl);
+  config.apiSecret = secEl ? secEl.value.trim() : config.apiSecret;
+  config.telegramChatId = cid1El ? cid1El.value.trim() : config.telegramChatId;
+  config.telegramChatId2 = cid2El ? cid2El.value.trim() : config.telegramChatId2;
+  config.googleClientId = gcidEl ? gcidEl.value.trim() : config.googleClientId;
+  saveState();
+
+  if (!config.workerUrl || !config.telegramChatId) {
+    if (feedback) feedback.textContent = "⚠️ Introduce la URL del Worker y al menos el Chat ID principal (1).";
+    return;
+  }
+
+  const workerName = workerEl ? workerEl.value : "ADYNA";
+  const activeShifts = shifts.filter(s => selectedIds.has(s.id) && s.trabajadora === workerName);
+  const chatIds = [config.telegramChatId, config.telegramChatId2].filter(Boolean);
+
+  const payload = {
+    action: isTest ? "test" : "sync",
+    chatId: config.telegramChatId,
+    chatIds,
+    workerName,
+    googleClientId: config.googleClientId,
+    timezone: "Europe/Madrid",
+    rules: rules.filter(r => r.enabled),
+    shifts: activeShifts
+  };
+
+  if (feedback) feedback.textContent = "Conectando con el Worker...";
+  try {
+    const res = await fetch(`${config.workerUrl}/api/sync`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${config.apiSecret}`
+      },
+      body: JSON.stringify(payload)
+    });
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); } catch (_) {
+      throw new Error(`Respuesta no JSON del servidor (HTTP ${res.status}): ${text.slice(0, 80)}`);
+    }
+    if (!res.ok) throw new Error(data.error || "Error HTTP " + res.status);
+    if (feedback) {
+      feedback.textContent = isTest
+        ? `✅ Mensaje de prueba enviado a ${chatIds.length} chat(s) de Telegram.`
+        : `✅ Sincronizados ${activeShifts.length} turnos de ${workerName} en la nube (${chatIds.length} chat(s) y ${payload.rules.length} reglas).`;
+    }
+  } catch (err) {
+    if (feedback) feedback.textContent = `❌ Error: ${err.message}`;
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  applyVersionLabels();
+  loadState();
+  syncInputsFromConfig();
+  renderAllViews();
+
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      const panel = document.getElementById(btn.dataset.tab);
+      if (panel) panel.classList.add("active");
+    });
+  });
+
+  if (sessionStorage.getItem("turnos_unlocked") === "1") {
+    showAppView();
+  } else {
+    showLockView("");
+  }
+
+  const bindClick = (id, fn) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("click", fn);
+  };
+
+  bindClick("btnUnlock", handleUnlock);
+  const unlockPass = document.getElementById("unlockPassword");
+  if (unlockPass) {
+    unlockPass.addEventListener("keydown", e => {
+      if (e.key === "Enter") handleUnlock();
+    });
+  }
+
+  bindClick("btnLockNow", () => {
+    const passInput = document.getElementById("unlockPassword");
+    if (passInput) passInput.value = "";
+    showLockView("");
+  });
+
+  bindClick("btnPullCloud", () => pullConfigFromCloud(null, null, false));
+
+  ["workerSelect", "filterFrom", "filterTo"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("change", () => renderAllViews());
+  });
+
+  bindClick("btnDownloadAll5", () => {
+    const cals = buildFiveCalendarsData();
+    cals.forEach((c, idx) => {
+      setTimeout(() => triggerDownload(c.filename, c.ics), idx * 350);
+    });
+  });
+
+  bindClick("btnConnectGoogle", () => {
+    const box = document.getElementById("oauthBox");
+    if (box) box.classList.toggle("hidden");
+  });
+  bindClick("btnGoogleAuth", initGoogleOAuth);
+  bindClick("btnSyncFromGoogle", syncEventsFromGoogle);
+  bindClick("btnPushToGoogle", pushAllFiveToGoogleCalendar);
+
+  const icsInput = document.getElementById("gcalIcsFileInput");
+  if (icsInput) {
+    icsInput.addEventListener("change", e => {
+      if (e.target.files && e.target.files[0]) handleDirectIcsToGoogle(e.target.files[0]);
+    });
+  }
+
+  bindClick("btnSelectAllShifts", () => {
+    getFilteredShifts().forEach(s => selectedIds.add(s.id));
+    saveState();
+    renderAllViews();
+  });
+
+  bindClick("btnDeselectAllShifts", () => {
+    getFilteredShifts().forEach(s => selectedIds.delete(s.id));
+    saveState();
+    renderAllViews();
+  });
+
+  const chkMaster = document.getElementById("chkMaster");
+  if (chkMaster) {
+    chkMaster.addEventListener("change", e => {
+      const check = e.target.checked;
+      getFilteredShifts().forEach(s => check ? selectedIds.add(s.id) : selectedIds.delete(s.id));
+      saveState();
+      renderAllViews();
+    });
+  }
+
+  const ruleTypeEl = document.getElementById("ruleType");
+  if (ruleTypeEl) {
+    ruleTypeEl.addEventListener("change", e => {
+      const isMins = e.target.value === "minutes_before";
+      const minsField = document.getElementById("ruleMinsField");
+      const timeField = document.getElementById("ruleTimeField");
+      if (minsField) minsField.classList.toggle("hidden", !isMins);
+      if (timeField) timeField.classList.toggle("hidden", isMins);
+      updatePreview();
+    });
+  }
+
+  const ruleTplEl = document.getElementById("ruleTemplate");
+  if (ruleTplEl) ruleTplEl.addEventListener("input", updatePreview);
+
+  bindClick("btnAddRule", () => {
+    const type = document.getElementById("ruleType")?.value || "day_before";
+    const fixedTime = document.getElementById("ruleFixedTime")?.value || "14:00";
+    const minutesBefore = Number(document.getElementById("ruleMinutes")?.value || 30);
+    const repeat = document.getElementById("ruleRepeat")?.value || "all_matching";
+    const template = (document.getElementById("ruleTemplate")?.value || "").trim();
+
+    rules.push({
+      id: "rule-" + Date.now(),
+      enabled: true,
+      type,
+      fixedTime,
+      minutesBefore,
+      repeat,
+      template
+    });
+    saveState();
+    renderRules();
+    renderActiveReminderShiftsTable();
+  });
+
+  bindClick("btnResetDefaultRules", () => {
+    rules = JSON.parse(JSON.stringify(DEFAULT_RULES));
+    saveState();
+    renderRules();
+    renderActiveReminderShiftsTable();
+  });
+
+  bindClick("btnSyncWorker", () => syncWithWorker(false));
+  bindClick("btnTestTelegram", () => syncWithWorker(true));
+
+  const fileImportEl = document.getElementById("fileImportInput");
+  if (fileImportEl) {
+    fileImportEl.addEventListener("change", e => {
+      if (e.target.files && e.target.files[0]) handleFileUpload(e.target.files[0]);
+    });
+  }
+
+  bindClick("btnGenerateProjection", () => {
+    const start = document.getElementById("projStart")?.value;
+    const weeks = Number(document.getElementById("projWeeks")?.value || 6);
+    const cyc = document.getElementById("projStartCycle")?.value || "3";
+    if (start) projectCycles(start, weeks, cyc);
+  });
+
+  bindClick("btnResetSeed", () => {
+    if (typeof SEED_SHIFTS !== "undefined" && Array.isArray(SEED_SHIFTS)) {
+      shifts = [...SEED_SHIFTS];
+      selectedIds = new Set(shifts.map(s => s.id));
+      saveState();
+      const fromEl = document.getElementById("filterFrom");
+      const toEl = document.getElementById("filterTo");
+      if (fromEl) fromEl.value = "2026-11-23";
+      if (toEl) toEl.value = "2027-01-17";
+      renderAllViews();
+    }
+  });
+});
