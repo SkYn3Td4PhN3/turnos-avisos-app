@@ -1,4 +1,4 @@
-/* v1.1.0 - Cross-Platform PWA UI (Android + iOS + Desktop) + Security Lock Screen */
+/* v1.2.0 - Cross-Platform PWA UI + Multi-Device Cloud Sync + 2 Telegram Chat IDs */
 :root {
   --bg: #0f172a;
   --surface: #1e293b;
@@ -38,7 +38,7 @@ body {
 
 .lock-card {
   width: 100%;
-  max-width: 390px;
+  max-width: 420px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 18px;
@@ -47,7 +47,7 @@ body {
   box-shadow: 0 20px 45px rgba(0,0,0,0.45);
 }
 
-.lock-card h2 { margin: 0 0 8px; font-size: 1.2rem; }
+.lock-card h2 { margin: 0 0 8px; font-size: 1.2rem; display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lock-card p { margin: 0; font-size: 0.86rem; color: var(--muted); line-height: 1.45; }
 
 .app-shell {
@@ -130,19 +130,20 @@ body {
 
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 12px;
 }
 
-.field { display: flex; flex-direction: column; gap: 6px; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .field label { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
 .field input, .field select {
+  width: 100%;
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px 12px;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
 }
 
 .cal-grid {
