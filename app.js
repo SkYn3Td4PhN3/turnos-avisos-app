@@ -1,21 +1,17 @@
-// v1.2.9 - Turnos & Avisos Bot PWA Controller
-const APP_VERSION = "v1.2.9";
+// v1.3.0 - Turnos & Avisos Bot PWA Controller
+const APP_VERSION = "v1.3.0";
 
 const STORAGE_KEYS = {
   SHIFTS: "turnos_pwa_shifts_v1",
   SELECTED: "turnos_pwa_selected_v1",
   HIGHLIGHTED: "turnos_pwa_highlighted_v1",
-  WORKERS_ACTIVE: "turnos_pwa_workers_active_v1",
   RULES: "turnos_pwa_rules_v1",
   CONFIG: "turnos_pwa_config_v1",
   PIN_HASH: "turnos_pwa_pin_hash_v1",
   SHOW_PAST: "turnos_pwa_show_past_v1"
 };
 
-const ALL_WORKERS = ["ADYNA", "ALINA", "CARMEN", "MARI", "SARA", "LOLA"];
-
 const AVAILABLE_VARIABLES = [
-  "{trabajadora}",
   "{cuando}",
   "{fecha_detalle}",
   "{turno}",
@@ -29,19 +25,15 @@ const DEFAULT_WORKER_URL = "https://turnos-telegram-bot.skyn3td4phn3.workers.dev
 const VISUAL_PRESETS = [
   {
     label: "✨ Tarjeta clara",
-    template: "🗓️ <b>Recordatorio de turno</b>\n• <b>Trabajadora:</b> {trabajadora}\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}"
+    template: "🗓️ <b>Aviso de calendario</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}"
   },
   {
     label: "⚡ Aviso rápido",
-    template: "⚡ <b>¡Turno en marcha!</b>\n{cuando} toca <b>{turno}</b> de <b>{inicio}</b> a <b>{fin}</b> ({trabajadora})."
+    template: "⚡ <b>{cuando}</b> · <b>{turno}</b> de <code>{inicio}</code> a <code>{fin}</code>"
   },
   {
     label: "📌 Destacado",
-    template: "📌 <b>AVISO DE TURNO</b>\n<b>{cuando}</b> {fecha_detalle}\n🕒 <code>{inicio} a {fin}</code> · <b>{turno}</b>"
-  },
-  {
-    label: "▪ Lista compacta",
-    template: "▪ <b>{trabajadora}</b> · <b>{turno}</b>\n▸ {cuando} {fecha_detalle} (<i>{inicio} - {fin}</i>)"
+    template: "📌 <b>RECORDATORIO DE EVENTO</b>\n▸ <b>{cuando}</b> {fecha_detalle}\n▸ <b>Turno:</b> <u>{turno}</u> (<i>{inicio} - {fin}</i>)"
   }
 ];
 
@@ -54,12 +46,11 @@ const DEFAULT_RULES = [
     daysBefore: 1,
     fixedTime: "14:00",
     minutesBefore: 0,
-    workers: ["ADYNA"],
     shiftFilter: "all",
     highlightedShiftIds: [],
     targetChats: "both",
     repeat: "all_matching",
-    template: "🗓️ <b>Recordatorio de turno</b>\n• <b>Trabajadora:</b> {trabajadora}\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}"
+    template: "🗓️ <b>Aviso de calendario</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}"
   },
   {
     id: "rule-2",
@@ -69,12 +60,11 @@ const DEFAULT_RULES = [
     daysBefore: 1,
     fixedTime: "20:00",
     minutesBefore: 0,
-    workers: ["ADYNA"],
     shiftFilter: "all",
     highlightedShiftIds: [],
     targetChats: "both",
     repeat: "all_matching",
-    template: "📌 <b>AVISO DE TURNO</b>\n<b>{cuando}</b> {fecha_detalle}\n🕒 <code>{inicio} a {fin}</code> · <b>{turno}</b>"
+    template: "📌 <b>RECORDATORIO DE EVENTO</b>\n▸ <b>{cuando}</b> {fecha_detalle}\n▸ <b>Turno:</b> <u>{turno}</u> (<i>{inicio} - {fin}</i>)"
   },
   {
     id: "rule-3",
@@ -84,19 +74,17 @@ const DEFAULT_RULES = [
     daysBefore: 0,
     fixedTime: "",
     minutesBefore: 30,
-    workers: ["ADYNA"],
     shiftFilter: "all",
     highlightedShiftIds: [],
     targetChats: "both",
     repeat: "all_matching",
-    template: "⚡ <b>¡Turno en marcha!</b>\n{cuando} toca <b>{turno}</b> de <b>{inicio}</b> a <b>{fin}</b> ({trabajadora})."
+    template: "⚡ <b>{cuando}</b> · <b>{turno}</b> de <code>{inicio}</code> a <code>{fin}</code>"
   }
 ];
 
 let shifts = [];
 let selectedIds = new Set();
 let highlightedIds = new Set();
-let activeWorkers = new Set(["ADYNA"]);
 let rules = [];
 let editingRuleId = null;
 let showPastShifts = true;
@@ -173,11 +161,9 @@ function showAppView() {
 }
 
 function normalizeRuleItem(r) {
-  const defaultW = Array.from(activeWorkers);
   return {
     ...r,
     exactDate: r?.exactDate || "",
-    workers: Array.isArray(r?.workers) && r.workers.length > 0 ? r.workers : (defaultW.length > 0 ? defaultW : ["ADYNA"]),
     shiftFilter: r?.shiftFilter || "all",
     highlightedShiftIds: Array.isArray(r?.highlightedShiftIds) ? r.highlightedShiftIds : [],
     targetChats: r?.targetChats || "both"
@@ -188,12 +174,10 @@ function applyCloudConfig(cloudCfg) {
   if (!cloudCfg || typeof cloudCfg !== "object") return;
   const workerSelect = document.getElementById("workerSelect");
   if (cloudCfg.workerName && workerSelect) {
-    workerSelect.value = String(cloudCfg.workerName).toUpperCase();
-  }
-  if (Array.isArray(cloudCfg.selectedWorkers) && cloudCfg.selectedWorkers.length > 0) {
-    activeWorkers = new Set(cloudCfg.selectedWorkers.map(w => String(w).toUpperCase()));
-  } else if (cloudCfg.workerName) {
-    activeWorkers = new Set([String(cloudCfg.workerName).toUpperCase()]);
+    const val = String(cloudCfg.workerName).toUpperCase();
+    if (Array.from(workerSelect.options).some(o => o.value === val)) {
+      workerSelect.value = val;
+    }
   }
   if (cloudCfg.chatId) {
     config.telegramChatId = String(cloudCfg.chatId);
@@ -271,7 +255,7 @@ async function pullConfigFromCloud(secretOverride = null, urlOverride = null, si
       config.apiSecret = secret;
       applyCloudConfig(data.config);
       if (!silent && feedback) {
-        feedback.textContent = `✅ Configuración cargada desde la nube (${data.config.shifts?.length || 0} turnos).`;
+        feedback.textContent = `✅ Configuración cargada desde la nube (${data.config.shifts?.length || 0} eventos).`;
       }
     }
     return true;
@@ -338,7 +322,7 @@ function loadState() {
     id: s.id || `shift-${idx}`,
     fecha: normalizeIsoDate(s.fecha),
     fecha_es: s.fecha_es || formatEsDate(s.fecha),
-    trabajadora: String(s.trabajadora || "").toUpperCase()
+    trabajadora: String(s.trabajadora || "ADYNA").toUpperCase()
   }));
 
   const parsedSelected = safeJsonParse(localStorage.getItem(STORAGE_KEYS.SELECTED), null);
@@ -350,9 +334,6 @@ function loadState() {
 
   const parsedHighlighted = safeJsonParse(localStorage.getItem(STORAGE_KEYS.HIGHLIGHTED), []);
   highlightedIds = new Set(Array.isArray(parsedHighlighted) ? parsedHighlighted : []);
-
-  const parsedWorkers = safeJsonParse(localStorage.getItem(STORAGE_KEYS.WORKERS_ACTIVE), ["ADYNA"]);
-  activeWorkers = new Set(Array.isArray(parsedWorkers) && parsedWorkers.length > 0 ? parsedWorkers.map(w => String(w).toUpperCase()) : ["ADYNA"]);
 
   const parsedRules = safeJsonParse(localStorage.getItem(STORAGE_KEYS.RULES), null);
   rules = Array.isArray(parsedRules) && parsedRules.length > 0
@@ -373,12 +354,11 @@ function saveState() {
   localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(shifts));
   localStorage.setItem(STORAGE_KEYS.SELECTED, JSON.stringify(Array.from(selectedIds)));
   localStorage.setItem(STORAGE_KEYS.HIGHLIGHTED, JSON.stringify(Array.from(highlightedIds)));
-  localStorage.setItem(STORAGE_KEYS.WORKERS_ACTIVE, JSON.stringify(Array.from(activeWorkers)));
   localStorage.setItem(STORAGE_KEYS.RULES, JSON.stringify(rules));
   localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(config));
   localStorage.setItem(STORAGE_KEYS.SHOW_PAST, showPastShifts ? "1" : "0");
   const pill = document.getElementById("statusPill");
-  if (pill) pill.textContent = `${shifts.length} turnos activos · ${APP_VERSION}`;
+  if (pill) pill.textContent = `${shifts.length} eventos activos · ${APP_VERSION}`;
 }
 
 function syncInputsFromConfig() {
@@ -414,8 +394,8 @@ function buildFiveCalendarsData() {
   const worker = String(workerEl ? workerEl.value : "ADYNA").toUpperCase();
   const activeFiltered = getFilteredShifts().filter(s => selectedIds.has(s.id));
 
-  const workerShifts = activeFiltered.filter(s => String(s.trabajadora || "").toUpperCase() === worker);
-  const othersShifts = activeFiltered.filter(s => String(s.trabajadora || "").toUpperCase() !== worker);
+  const workerShifts = activeFiltered.filter(s => String(s.trabajadora || "ADYNA").toUpperCase() === worker);
+  const othersShifts = activeFiltered.filter(s => String(s.trabajadora || "ADYNA").toUpperCase() !== worker);
 
   const byDate = {};
   workerShifts.forEach(s => {
@@ -486,7 +466,7 @@ function buildFiveCalendarsData() {
       title: `4. ${worker} - Horario Exacto`,
       color: "#a855f7",
       count: workerShifts.length,
-      desc: "Turnos con hora exacta de entrada y salida.",
+      desc: "Eventos con hora exacta de inicio y fin.",
       filename: `${worker.toLowerCase()}_4_horario_exacto.ics`,
       isAllDay: false,
       events: workerShifts,
@@ -498,7 +478,7 @@ function buildFiveCalendarsData() {
       title: `5. Equipo (Sin ${worker})`,
       color: "#94a3b8",
       count: othersShifts.length,
-      desc: "Turnos con hora del resto de compañeras.",
+      desc: "Eventos adicionales del calendario.",
       filename: `5_turnos_equipo_sin_${worker.toLowerCase()}.ics`,
       isAllDay: false,
       events: othersShifts,
@@ -685,7 +665,7 @@ async function syncEventsFromGoogle() {
     }
     saveState();
     renderAllViews();
-    if (statusEl) statusEl.textContent = `✅ Sincronización desde Google completada (${importedCount} turnos nuevos añadidos sin duplicados).`;
+    if (statusEl) statusEl.textContent = `✅ Sincronización desde Google completada (${importedCount} eventos nuevos añadidos sin duplicados).`;
   } catch (err) {
     if (statusEl) statusEl.textContent = "❌ Error al leer desde Google: " + err.message;
   }
@@ -941,13 +921,13 @@ function generateTimedIcs(calName, shiftItems, includeWorkerInDesc) {
     const hf = String(s.hora_fin || "14:30").replace(":", "") + "00";
     const summary = `Turno ${s.turno} - ${s.trabajadora}`;
     const parts = [];
-    if (includeWorkerInDesc) parts.push(`Trabajadora: ${s.trabajadora}`);
+    if (includeWorkerInDesc) parts.push(`Calendario: ${s.trabajadora}`);
     parts.push(`Turno: ${s.turno}`, `Ciclo: ${s.ciclo}`, `Día: ${s.dia_semana}`);
     if (s.observaciones) parts.push(`Obs: ${s.observaciones}`);
 
     lines.push(
       "BEGIN:VEVENT",
-      `UID:shift-${ymd}-${hi}-${String(s.trabajadora || "").toLowerCase()}-${idx + 1}@turnosbot.pwa`,
+      `UID:shift-${ymd}-${hi}-${String(s.trabajadora || "adyna").toLowerCase()}-${idx + 1}@turnosbot.pwa`,
       `DTSTAMP:${dtstamp}`,
       `DTSTART;TZID=Europe/Madrid:${ymd}T${hi}`,
       `DTEND;TZID=Europe/Madrid:${ymd}T${hf}`,
@@ -1046,7 +1026,7 @@ function ensureTableToolbar() {
   restoreBtn.id = "restoreSeedShiftsBtn";
   restoreBtn.type = "button";
   restoreBtn.className = "btn btn-sm";
-  restoreBtn.textContent = "↺ Restaurar turnos base";
+  restoreBtn.textContent = "↺ Restaurar eventos base";
   restoreBtn.addEventListener("click", () => {
     if (typeof SEED_SHIFTS !== "undefined" && Array.isArray(SEED_SHIFTS)) {
       shifts = SEED_SHIFTS.map((s, idx) => ({
@@ -1054,7 +1034,7 @@ function ensureTableToolbar() {
         id: s.id || `shift-${idx}`,
         fecha: normalizeIsoDate(s.fecha),
         fecha_es: s.fecha_es || formatEsDate(s.fecha),
-        trabajadora: String(s.trabajadora || "").toUpperCase()
+        trabajadora: String(s.trabajadora || "ADYNA").toUpperCase()
       }));
       selectedIds = new Set(shifts.map(s => s.id));
       saveState();
@@ -1102,7 +1082,7 @@ function renderShiftsTable() {
   const rowsToShow = showPastShifts ? [...upcoming, ...past] : upcoming;
 
   if (rowsToShow.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8">No hay turnos próximos en el rango seleccionado. Pulsa "Mostrar pasados" para ver los anteriores.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8">No hay eventos próximos en el rango seleccionado. Pulsa "Mostrar pasados" para ver los anteriores.</td></tr>`;
     updateSelectedBadge();
     return;
   }
@@ -1121,7 +1101,7 @@ function renderShiftsTable() {
       <td><input type="checkbox" class="row-chk" data-id="${s.id}" ${checked} /></td>
       <td>${s.fecha_es || formatEsDate(s.fecha)}${nextBadge}</td>
       <td>${s.dia_semana || "-"}</td>
-      <td><strong>${s.trabajadora}</strong></td>
+      <td><strong>${s.trabajadora || "ADYNA"}</strong></td>
       <td>${String(s.turno || "").toUpperCase()}</td>
       <td>${s.hora_inicio || "-"} - ${s.hora_fin || "-"}</td>
       <td>${s.ciclo || "-"}</td>
@@ -1140,49 +1120,6 @@ function renderShiftsTable() {
   updateSelectedBadge();
 }
 
-function renderGlobalWorkersChecklist() {
-  const wrap = document.getElementById("globalWorkersChecklist");
-  if (!wrap) return;
-  wrap.innerHTML = "";
-
-  ALL_WORKERS.forEach(w => {
-    const label = document.createElement("label");
-    label.className = "worker-chip";
-    const isChecked = activeWorkers.has(w);
-    label.innerHTML = `<input type="checkbox" value="${w}" ${isChecked ? "checked" : ""} /> <span>${w}</span>`;
-    label.querySelector("input").addEventListener("change", e => {
-      if (e.target.checked) activeWorkers.add(w);
-      else if (activeWorkers.size > 1) activeWorkers.delete(w);
-      else e.target.checked = true;
-      saveState();
-      renderActiveReminderShiftsTable();
-      populateHighlightedSelect();
-      updatePreview();
-    });
-    wrap.appendChild(label);
-  });
-}
-
-function populateRuleWorkersSelect(selectedW = []) {
-  const sel = document.getElementById("ruleWorkersSelect");
-  if (!sel) return;
-  const chosen = new Set(selectedW.length > 0 ? selectedW.map(w => String(w).toUpperCase()) : Array.from(activeWorkers));
-  sel.innerHTML = "";
-  const allOpt = document.createElement("option");
-  allOpt.value = "ALL";
-  allOpt.textContent = "Todas las trabajadoras";
-  allOpt.selected = chosen.has("ALL");
-  sel.appendChild(allOpt);
-
-  ALL_WORKERS.forEach(w => {
-    const opt = document.createElement("option");
-    opt.value = w;
-    opt.textContent = w;
-    opt.selected = chosen.has(w);
-    sel.appendChild(opt);
-  });
-}
-
 function formatRuleShortBadge(r) {
   if (r.type === "exact_datetime") {
     return `${formatEsDate(r.exactDate)} ${r.fixedTime}h`;
@@ -1199,15 +1136,13 @@ function formatRuleShortBadge(r) {
 function populateHighlightedSelect(selectedShiftIds = []) {
   const sel = document.getElementById("ruleHighlightedShifts");
   if (!sel) return;
-  const allowedWorkers = activeWorkers.size > 0 ? activeWorkers : new Set(["ADYNA"]);
-  const list = shifts.filter(s => allowedWorkers.has(String(s.trabajadora || "").toUpperCase()));
   const chosenSet = new Set(selectedShiftIds.length > 0 ? selectedShiftIds : Array.from(highlightedIds));
 
   sel.innerHTML = "";
-  list.forEach(s => {
+  shifts.forEach(s => {
     const opt = document.createElement("option");
     opt.value = s.id;
-    opt.textContent = `${s.fecha_es || formatEsDate(s.fecha)} · ${s.trabajadora} · ${String(s.turno || "").toUpperCase()} (${s.hora_inicio}-${s.hora_fin})`;
+    opt.textContent = `${s.fecha_es || formatEsDate(s.fecha)} · ${String(s.turno || "").toUpperCase()} (${s.hora_inicio}-${s.hora_fin})`;
     opt.selected = chosenSet.has(s.id);
     sel.appendChild(opt);
   });
@@ -1218,17 +1153,15 @@ function renderActiveReminderShiftsTable() {
   const tbody = document.getElementById("activeReminderShiftsTbody");
   if (!tbody) return;
 
-  const allowedWorkers = activeWorkers.size > 0 ? activeWorkers : new Set(["ADYNA"]);
-  const workerShifts = shifts.filter(s => allowedWorkers.has(String(s.trabajadora || "").toUpperCase()));
-  const selectedWorkerShifts = workerShifts.filter(s => selectedIds.has(s.id));
-  const candidateShifts = selectedWorkerShifts.length > 0 ? selectedWorkerShifts : workerShifts;
+  const selectedShifts = shifts.filter(s => selectedIds.has(s.id));
+  const candidateShifts = selectedShifts.length > 0 ? selectedShifts : shifts;
 
   const { upcoming, past, pastIds, nextId } = orderShiftsNextFirst(candidateShifts);
   const rowsToShow = showPastShifts ? [...upcoming, ...past] : upcoming;
 
   tbody.innerHTML = "";
   if (rowsToShow.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7">No hay turnos para las trabajadoras seleccionadas. Pulsa "Mostrar pasados" si todos han finalizado.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6">No hay eventos seleccionados. Pulsa "Mostrar pasados" si todos han finalizado.</td></tr>`;
     return;
   }
 
@@ -1247,13 +1180,12 @@ function renderActiveReminderShiftsTable() {
     const nextBadge = isNextRow ? `<span class="next-pill">Toca ahora</span>` : "";
 
     tr.innerHTML = `
-      <td><input type="checkbox" class="star-chk" data-id="${s.id}" ${isStarred ? "checked" : ""} title="Destacar turno" /></td>
+      <td><input type="checkbox" class="star-chk" data-id="${s.id}" ${isStarred ? "checked" : ""} title="Destacar evento" /></td>
       <td>${s.fecha_es || formatEsDate(s.fecha)}${nextBadge}</td>
       <td>${s.dia_semana || "-"}</td>
-      <td><strong>${s.trabajadora}</strong></td>
       <td>${String(s.turno || "").toUpperCase()}</td>
       <td>${s.hora_inicio || "-"} - ${s.hora_fin || "-"}</td>
-      <td>${isPastRow ? "Turno ya pasado" : ruleSummary}</td>
+      <td>${isPastRow ? "Evento ya pasado" : ruleSummary}</td>
     `;
     tr.querySelector(".star-chk").addEventListener("change", e => {
       if (e.target.checked) highlightedIds.add(s.id);
@@ -1319,7 +1251,6 @@ function setRuleFormMode(ruleObj = null) {
     if (targetEl) targetEl.value = ruleObj.targetChats || "both";
     if (repeatEl) repeatEl.value = ruleObj.repeat || "all_matching";
     if (tplEl) tplEl.value = ruleObj.template || "";
-    populateRuleWorkersSelect(ruleObj.workers || []);
     populateHighlightedSelect(ruleObj.highlightedShiftIds || []);
   } else {
     editingRuleId = null;
@@ -1327,7 +1258,6 @@ function setRuleFormMode(ruleObj = null) {
     if (addBtn) addBtn.textContent = "+ Añadir regla";
     if (targetEl) targetEl.value = "both";
     if (filterEl) filterEl.value = "all";
-    populateRuleWorkersSelect([]);
     populateHighlightedSelect([]);
   }
 
@@ -1365,6 +1295,7 @@ function ensureTemplateHelpers() {
   const tplEl = document.getElementById("ruleTemplate");
   const varBar = document.getElementById("variablesBar");
   const fmtBar = document.getElementById("formatToolsBar");
+  const presetsBar = document.getElementById("presetsBar");
   if (!tplEl) return;
 
   if (varBar && !varBar.dataset.ready) {
@@ -1394,7 +1325,7 @@ function ensureTemplateHelpers() {
       { label: "S Tachado", fn: () => wrapSelection(tplEl, "<s>", "</s>") },
       { label: "Código", fn: () => wrapSelection(tplEl, "<code>", "</code>") },
       { label: "• Viñeta", fn: () => insertAtCursor(tplEl, "\n• ") },
-      { label: "▪ Viñeta 2", fn: () => insertAtCursor(tplEl, "\n▪ ") },
+      { label: "▸ Viñeta 2", fn: () => insertAtCursor(tplEl, "\n▸ ") },
       { label: "🗓️", fn: () => insertAtCursor(tplEl, "🗓️") },
       { label: "🕒", fn: () => insertAtCursor(tplEl, "🕒") },
       { label: "⚡", fn: () => insertAtCursor(tplEl, "⚡") },
@@ -1410,7 +1341,10 @@ function ensureTemplateHelpers() {
       btn.addEventListener("click", item.fn);
       fmtBar.appendChild(btn);
     });
+  }
 
+  if (presetsBar && !presetsBar.dataset.ready) {
+    presetsBar.dataset.ready = "1";
     VISUAL_PRESETS.forEach(p => {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -1420,7 +1354,7 @@ function ensureTemplateHelpers() {
         tplEl.value = p.template;
         updatePreview();
       });
-      fmtBar.appendChild(btn);
+      presetsBar.appendChild(btn);
     });
 
     const cancelBtn = document.createElement("button");
@@ -1428,7 +1362,7 @@ function ensureTemplateHelpers() {
     cancelBtn.className = "btn btn-sm";
     cancelBtn.textContent = "Nueva regla limpia";
     cancelBtn.addEventListener("click", () => setRuleFormMode(null));
-    fmtBar.appendChild(cancelBtn);
+    presetsBar.appendChild(cancelBtn);
   }
 }
 
@@ -1439,23 +1373,17 @@ function formatTargetLabelOnly(targetChats) {
   return "Chat ID1 y Chat ID2";
 }
 
-function formatRuleWorkersLabel(r) {
-  const list = Array.isArray(r?.workers) && r.workers.length > 0 ? r.workers : Array.from(activeWorkers);
-  if (list.includes("ALL")) return "Todas las trabajadoras";
-  return list.join(", ");
-}
-
 function formatShiftFilterDetail(r) {
   const mode = r?.shiftFilter || "all";
-  if (mode === "morning") return "Solo turnos de MAÑANA";
-  if (mode === "afternoon") return "Solo turnos de TARDE";
+  if (mode === "morning") return "Solo eventos de MAÑANA";
+  if (mode === "afternoon") return "Solo eventos de TARDE";
   if (mode === "highlighted") {
     const count = (Array.isArray(r?.highlightedShiftIds) && r.highlightedShiftIds.length > 0)
       ? r.highlightedShiftIds.length
       : highlightedIds.size;
-    return `Solo turnos destacados (${count})`;
+    return `Solo eventos destacados (${count})`;
   }
-  return "Todos los turnos seleccionados";
+  return "Todos los eventos seleccionados";
 }
 
 function renderRules() {
@@ -1481,7 +1409,6 @@ function renderRules() {
     }
 
     const destLabel = formatTargetLabelOnly(r.targetChats || "both");
-    const workersLabel = formatRuleWorkersLabel(r);
     const filterDetail = formatShiftFilterDetail(r);
 
     const card = document.createElement("div");
@@ -1489,7 +1416,7 @@ function renderRules() {
     card.innerHTML = `
       <div class="rule-info">
         <strong>${timingLabel} · <span style="color:var(--primary)">${destLabel}</span></strong>
-        <span style="color:#cbd5e1;font-weight:600;">Trabajadoras: ${workersLabel} · ${filterDetail}</span>
+        <span style="color:#cbd5e1;font-weight:600;">${filterDetail}</span>
         <span>${String(r.template || "").replace(/<[^>]+>/g, "").replace(/\*/g, "")}</span>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1523,7 +1450,7 @@ function renderRules() {
   });
 }
 
-function formatPreviewMessage(tpl, cuando, includeDateDetail, workerLabel) {
+function formatPreviewMessage(tpl, cuando, includeDateDetail) {
   const fechaDetalle = includeDateDetail ? "lunes 30/11/2026" : "";
   return String(tpl || "")
     .replaceAll("{cuando}", cuando)
@@ -1531,7 +1458,6 @@ function formatPreviewMessage(tpl, cuando, includeDateDetail, workerLabel) {
     .replaceAll("{turno}", "TARDE")
     .replaceAll("{inicio}", "14:30")
     .replaceAll("{fin}", "22:30")
-    .replaceAll("{trabajadora}", String(workerLabel || "ADYNA").toUpperCase())
     .replaceAll("{fecha}", "30/11/2026")
     .replace(/[ \t]+/g, " ")
     .replace(/\n[ \t]+/g, "\n")
@@ -1542,13 +1468,11 @@ function updatePreview() {
   const tplEl = document.getElementById("ruleTemplate");
   const typeEl = document.getElementById("ruleType");
   const daysEl = document.getElementById("ruleDaysBefore");
-  const styleEl = document.getElementById("previewStyleSelect");
   const previewEl = document.getElementById("telegramPreviewMsg");
   if (!previewEl) return;
 
   const tpl = (tplEl ? tplEl.value : "") || VISUAL_PRESETS[0].template;
   const rType = typeEl ? typeEl.value : "exact_datetime";
-  const workerLabel = Array.from(activeWorkers).join(", ") || "ADYNA";
 
   let cuando = "Mañana";
   let includeDateDetail = true;
@@ -1564,14 +1488,9 @@ function updatePreview() {
     includeDateDetail = true;
   }
 
-  const formatted = formatPreviewMessage(tpl, cuando, includeDateDetail, workerLabel)
+  const formatted = formatPreviewMessage(tpl, cuando, includeDateDetail)
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
     .replace(/\*([^*]+)\*/g, "<b>$1</b>");
-
-  const mode = styleEl ? styleEl.value : "classic";
-  previewEl.classList.remove("tg-style-mono", "tg-style-card");
-  if (mode === "mono") previewEl.classList.add("tg-style-mono");
-  if (mode === "card") previewEl.classList.add("tg-style-card");
 
   previewEl.innerHTML = formatted;
 }
@@ -1579,8 +1498,6 @@ function updatePreview() {
 function renderAllViews() {
   renderCalendarsGrid();
   renderShiftsTable();
-  renderGlobalWorkersChecklist();
-  populateRuleWorkersSelect();
   populateHighlightedSelect();
   renderRules();
   renderActiveReminderShiftsTable();
@@ -1627,7 +1544,7 @@ function projectCycles(startMondayIso, numWeeks, startCycleNum) {
             dia_semana: daysNames[dayIdx],
             ciclo: rot.label,
             turno: turnoCap,
-            trabajadora: String(trab || "").toUpperCase(),
+            trabajadora: String(trab || "ADYNA").toUpperCase(),
             hora_inicio: hi,
             hora_fin: hf,
             observaciones: "Proyección automática ciclo"
@@ -1642,7 +1559,7 @@ function projectCycles(startMondayIso, numWeeks, startCycleNum) {
   const toEl = document.getElementById("filterTo");
   if (toEl && shifts.length > 0) toEl.value = shifts[shifts.length - 1].fecha;
   renderAllViews();
-  alert(`Se han añadido ${added.length} turnos (${numWeeks} semanas) hasta el ${shifts[shifts.length - 1].fecha_es}.`);
+  alert(`Se han añadido ${added.length} eventos (${numWeeks} semanas) hasta el ${shifts[shifts.length - 1].fecha_es}.`);
 }
 
 function handleFileUpload(file) {
@@ -1658,12 +1575,12 @@ function handleFileUpload(file) {
             id: s.id || `json-${idx}`,
             fecha: normalizeIsoDate(s.fecha),
             fecha_es: s.fecha_es || formatEsDate(s.fecha),
-            trabajadora: String(s.trabajadora || "").toUpperCase()
+            trabajadora: String(s.trabajadora || "ADYNA").toUpperCase()
           }));
           selectedIds = new Set(shifts.map(s => s.id));
           saveState();
           renderAllViews();
-          alert(`JSON cargado con ${shifts.length} turnos.`);
+          alert(`JSON cargado con ${shifts.length} eventos.`);
         }
       } else {
         const lines = String(text || "").split(/\r?\n/).filter(l => l.trim());
@@ -1696,7 +1613,7 @@ function handleFileUpload(file) {
             dia_semana: cols[idxDia],
             ciclo: cols[idxCiclo],
             turno: cols[idxTurno],
-            trabajadora: String(cols[idxTrab] || "").toUpperCase(),
+            trabajadora: String(cols[idxTrab] || "ADYNA").toUpperCase(),
             hora_inicio: cols[idxIni],
             hora_fin: cols[idxFin],
             observaciones: obs
@@ -1711,7 +1628,7 @@ function handleFileUpload(file) {
           if (fromEl) fromEl.value = shifts[0].fecha;
           if (toEl) toEl.value = shifts[shifts.length - 1].fecha;
           renderAllViews();
-          alert(`CSV importado correctamente: ${shifts.length} turnos activos.`);
+          alert(`CSV importado correctamente: ${shifts.length} eventos activos.`);
         }
       }
     } catch (err) {
@@ -1742,20 +1659,18 @@ async function syncWithWorker(isTest = false) {
     return;
   }
 
-  const allowedWorkers = activeWorkers.size > 0 ? activeWorkers : new Set([String(workerEl ? workerEl.value : "ADYNA").toUpperCase()]);
-  const activeShifts = shifts.filter(s => selectedIds.has(s.id) && allowedWorkers.has(String(s.trabajadora || "").toUpperCase()));
+  const workerName = String(workerEl ? workerEl.value : "ADYNA").toUpperCase();
+  const activeShifts = shifts.filter(s => selectedIds.has(s.id));
   const chatIds = [config.telegramChatId, config.telegramChatId2].filter(Boolean);
   const enabledRules = rules.filter(r => r.enabled).map(normalizeRuleItem);
-  const primaryWorker = Array.from(allowedWorkers)[0] || "ADYNA";
 
   const payload = {
     action: isTest ? "test" : "sync",
     chatId: config.telegramChatId,
     chatId2: config.telegramChatId2 || "",
     chatIds,
-    selectedWorkers: Array.from(allowedWorkers),
     highlightedShiftIds: Array.from(highlightedIds),
-    workerName: primaryWorker,
+    workerName,
     googleClientId: config.googleClientId,
     timezone: "Europe/Madrid",
     rules: enabledRules,
@@ -1781,7 +1696,7 @@ async function syncWithWorker(isTest = false) {
     if (feedback) {
       feedback.textContent = isTest
         ? `✅ Mensaje de prueba enviado (${data.chatCount || chatIds.length} chat(s)).`
-        : `✅ Sincronizados ${activeShifts.length} turnos (${Array.from(allowedWorkers).join(", ")}) en la nube (${chatIds.length} chat(s) y ${payload.rules.length} reglas).`;
+        : `✅ Sincronizados ${activeShifts.length} eventos en la nube (${chatIds.length} chat(s) y ${payload.rules.length} reglas).`;
     }
   } catch (err) {
     if (feedback) feedback.textContent = `❌ Error: ${err.message}`;
@@ -1837,14 +1752,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   ["workerSelect", "filterFrom", "filterTo"].forEach(id => {
     const el = document.getElementById(id);
-    if (el) {
-      el.addEventListener("change", () => {
-        if (id === "workerSelect" && el.value) {
-          activeWorkers = new Set([String(el.value).toUpperCase()]);
-        }
-        renderAllViews();
-      });
-    }
+    if (el) el.addEventListener("change", () => renderAllViews());
   });
 
   bindClick("btnDownloadAll5", () => {
@@ -1912,9 +1820,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const ruleTplEl = document.getElementById("ruleTemplate");
   if (ruleTplEl) ruleTplEl.addEventListener("input", updatePreview);
 
-  const styleEl = document.getElementById("previewStyleSelect");
-  if (styleEl) styleEl.addEventListener("change", updatePreview);
-
   bindClick("btnAddRule", () => {
     const type = document.getElementById("ruleType")?.value || "exact_datetime";
     const exactDate = document.getElementById("ruleExactDate")?.value || "";
@@ -1925,11 +1830,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const targetChats = document.getElementById("ruleTargetChats")?.value || "both";
     const repeat = document.getElementById("ruleRepeat")?.value || "all_matching";
     const template = (document.getElementById("ruleTemplate")?.value || "").trim() || VISUAL_PRESETS[0].template;
-
-    const rwSelect = document.getElementById("ruleWorkersSelect");
-    const chosenWorkers = rwSelect
-      ? Array.from(rwSelect.selectedOptions).map(o => o.value)
-      : Array.from(activeWorkers);
 
     const hlSelect = document.getElementById("ruleHighlightedShifts");
     const chosenShiftIds = hlSelect
@@ -1946,7 +1846,6 @@ document.addEventListener("DOMContentLoaded", () => {
       daysBefore: type === "days_before" ? daysBefore : (type === "day_before" ? 1 : 0),
       fixedTime,
       minutesBefore,
-      workers: chosenWorkers.length > 0 ? chosenWorkers : Array.from(activeWorkers),
       shiftFilter,
       highlightedShiftIds: chosenShiftIds,
       targetChats,
@@ -2008,7 +1907,7 @@ document.addEventListener("DOMContentLoaded", () => {
         id: s.id || `shift-${idx}`,
         fecha: normalizeIsoDate(s.fecha),
         fecha_es: s.fecha_es || formatEsDate(s.fecha),
-        trabajadora: String(s.trabajadora || "").toUpperCase()
+        trabajadora: String(s.trabajadora || "ADYNA").toUpperCase()
       }));
       selectedIds = new Set(shifts.map(s => s.id));
       saveState();
