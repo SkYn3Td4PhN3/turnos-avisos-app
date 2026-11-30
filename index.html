@@ -1,319 +1,328 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Turnos & Avisos" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="theme-color" content="#0f172a" />
-  <title>Turnos & Avisos Bot · v1.2.0</title>
-  <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css" />
+  <title>Turnos &amp; Avisos Bot · v1.2.6</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
   <div id="lockScreen" class="lock-overlay">
     <div class="lock-card">
-      <div class="brand-badge" style="margin:0 auto 12px;">🔒</div>
-      <h2>Turnos &amp; Avisos Bot <span class="ver-tag">v1.2.0</span></h2>
+      <div class="brand-badge" style="margin: 0 auto 12px;">🔒</div>
+      <h2>Turnos &amp; Avisos Bot <span class="ver-tag">v1.2.6</span></h2>
       <p>Introduce tu clave (<code>SYNC_SECRET</code>) para cargar tu configuración desde la nube y desbloquear la aplicación en cualquiera de tus dispositivos.</p>
-      <div class="field" style="text-align:left;margin:14px 0;">
+      <div class="field" style="margin-top:14px; text-align:left;">
         <label for="unlockPassword">Clave de acceso (SYNC_SECRET)</label>
-        <input type="password" id="unlockPassword" placeholder="Introduce tu clave..." autocomplete="current-password" />
+        <input id="unlockPassword" type="password" placeholder="Introduce tu clave..." autocomplete="current-password" />
       </div>
-      <div class="field" style="text-align:left;margin:0 0 14px;">
+      <div class="field" style="margin-top:10px; text-align:left;">
         <label for="unlockWorkerUrl">URL del Worker (opcional si ya está guardada)</label>
-        <input type="url" id="unlockWorkerUrl" placeholder="https://turnos-telegram-bot.skyn3td4phn3.workers.dev" />
+        <input id="unlockWorkerUrl" type="url" value="https://turnos-telegram-bot.skyn3td4phn3.workers.dev" />
       </div>
-      <button id="btnUnlock" class="btn btn-primary" style="width:100%;">Desbloquear y sincronizar nube</button>
-      <p id="lockError" class="small-note" style="color:#fca5a5;"></p>
+      <button id="btnUnlock" class="btn btn-primary" style="width:100%; margin-top:14px;">Desbloquear y sincronizar nube</button>
+      <p id="lockError" class="small-note" style="color:#fca5a5; margin-top:10px;"></p>
     </div>
   </div>
 
   <div id="appShell" class="app-shell hidden">
     <header class="topbar">
       <div class="brand">
-        <div class="brand-badge">📅</div>
+        <div class="brand-badge">🗓️</div>
         <div>
-          <h1>Turnos &amp; Avisos Bot <span class="ver-tag">v1.2.0</span></h1>
+          <h1>Turnos &amp; Avisos Bot <span class="ver-tag">v1.2.6</span></h1>
           <p class="subtitle">Sincronización en nube · 5 Calendarios Google · Telegram</p>
         </div>
       </div>
-      <div class="header-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <span id="statusPill" class="pill pill-ok">211 turnos activos</span>
-        <button id="btnPullCloud" class="btn btn-sm">☁ Descargar de nube</button>
+      <div class="status-group" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span id="statusPill" class="pill pill-ok">Cargando...</span>
+        <button id="btnPullCloud" class="btn btn-sm" title="Descargar última configuración desde la nube">☁️ Descargar de nube</button>
         <button id="btnLockNow" class="btn btn-sm" title="Bloquear pantalla">🔒 Bloquear</button>
       </div>
     </header>
 
     <nav class="tabs" role="tablist">
-      <button class="tab-btn active" data-tab="tab-ical" role="tab">1. Google Calendar (5 Cal.)</button>
-      <button class="tab-btn" data-tab="tab-telegram" role="tab">2. Avisos Telegram</button>
-      <button class="tab-btn" data-tab="tab-update" role="tab">3. Actualizar Cuadrante</button>
+      <button class="tab-btn active" data-tab="tab-calendars">1. Google Calendar (5 Cal.)</button>
+      <button class="tab-btn" data-tab="tab-telegram">2. Avisos Telegram</button>
+      <button class="tab-btn" data-tab="tab-import">3. Actualizar Cuadrante</button>
     </nav>
 
-    <main id="tab-ical" class="tab-panel active">
-      <section class="card">
-        <div class="card-header">
-          <h2>Sincronización con los 5 Calendarios de Google</h2>
-          <p>Conecta con tu cuenta de Google para leer los eventos ya existentes en tus 5 calendarios sin duplicarlos, subir nuevos eventos o importar archivos <strong>.ics</strong> directamente al calendario elegido.</p>
-        </div>
-
-        <div class="form-grid">
-          <div class="field">
-            <label for="workerSelect">Trabajadora principal</label>
-            <select id="workerSelect">
-              <option value="ADYNA" selected>ADYNA</option>
-              <option value="ELENA">ELENA</option>
-              <option value="BETTY">BETTY</option>
-              <option value="ROCIO">ROCIO</option>
-              <option value="GEMA">GEMA</option>
-              <option value="MARIA">MARIA</option>
-              <option value="MARTA">MARTA</option>
-            </select>
+    <main>
+      <section id="tab-calendars" class="tab-panel active">
+        <div class="card">
+          <div class="card-header">
+            <h2>Configuración de Calendarios y Trabajadora</h2>
+            <p>Genera y sincroniza tus 5 calendarios independientes de Google Calendar sin duplicados.</p>
           </div>
-          <div class="field">
-            <label for="filterFrom">Desde fecha</label>
-            <input type="date" id="filterFrom" value="2026-11-23" />
-          </div>
-          <div class="field">
-            <label for="filterTo">Hasta fecha</label>
-            <input type="date" id="filterTo" value="2027-01-17" />
-          </div>
-        </div>
 
-        <div id="calCardsGrid" class="cal-grid"></div>
-
-        <div class="action-bar">
-          <button id="btnConnectGoogle" class="btn btn-primary">⚡ Conectar Google Calendar (5 Cal.)</button>
-          <button id="btnDownloadAll5" class="btn btn-secondary">⬇ Descargar los 5 archivos .ics</button>
-        </div>
-
-        <div id="oauthBox" class="info-box hidden">
-          <h3>Conexión Directa con Google Calendar API (OAuth 2.0)</h3>
-          <p>Autoriza tu cuenta de Google, asigna cada uno de los 5 bloques a su calendario y sincroniza sin duplicar eventos existentes o inyecta un archivo <strong>.ics</strong> en el calendario seleccionado.</p>
           <div class="form-grid">
             <div class="field">
-              <label for="googleClientId">Google OAuth Client ID</label>
-              <input type="text" id="googleClientId" placeholder="123456789-xxxx.apps.googleusercontent.com" />
+              <label for="workerSelect">Trabajadora principal</label>
+              <select id="workerSelect">
+                <option value="ADYNA" selected>ADYNA</option>
+                <option value="ALINA">ALINA</option>
+                <option value="CARMEN">CARMEN</option>
+                <option value="MARI">MARI</option>
+                <option value="SARA">SARA</option>
+                <option value="LOLA">LOLA</option>
+              </select>
             </div>
-            <div class="field" style="justify-content:flex-end;">
-              <button id="btnGoogleAuth" class="btn btn-primary">1. Autorizar cuenta Google</button>
+            <div class="field">
+              <label for="filterFrom">Desde fecha</label>
+              <input id="filterFrom" type="date" value="2026-11-23" />
+            </div>
+            <div class="field">
+              <label for="filterTo">Hasta fecha</label>
+              <input id="filterTo" type="date" value="2027-01-17" />
             </div>
           </div>
 
-          <div id="googleCalMappingBox" class="hidden" style="margin-top:14px;">
-            <p class="small-note" style="color:#4ade80;margin-bottom:10px;">✅ Cuenta Google conectada. Selecciona el calendario destino para cada uno de los 5 bloques:</p>
-            <div id="googleMappingGrid" class="form-grid"></div>
+          <div class="cal-grid" id="calCardsGrid"></div>
+
+          <div class="action-bar">
+            <button id="btnDownloadAll5" class="btn btn-primary">⬇ Descargar los 5 archivos .ics</button>
+            <button id="btnConnectGoogle" class="btn btn-secondary">🔄 Conectar y Sincronizar con Google Calendar</button>
+          </div>
+
+          <div id="oauthBox" class="info-box hidden">
+            <h3>Conexión Directa Bidireccional con Google Calendar</h3>
+            <p>Tu Client ID de Google se guarda en la nube junto con tus turnos para que no tengas que volver a pegarlo en otros dispositivos.</p>
+            <div class="form-grid">
+              <div class="field">
+                <label for="googleClientId">Google OAuth Client ID</label>
+                <input id="googleClientId" type="text" placeholder="123456789-xxxx.apps.googleusercontent.com" />
+              </div>
+              <div class="field" style="justify-content:flex-end;">
+                <button id="btnGoogleAuth" class="btn btn-primary">1. Autorizar con mi cuenta Google</button>
+              </div>
+            </div>
+
+            <div id="googleCalMappingBox" class="hidden" style="margin-top:14px;">
+              <p style="margin-bottom:8px;font-weight:600;color:var(--text);">2. Elige qué calendario de tu Google Calendar corresponde a cada uno de los 5 calendarios:</p>
+              <div class="form-grid" id="googleMappingGrid"></div>
+              <div class="action-bar">
+                <button id="btnSyncFromGoogle" class="btn btn-secondary">⬇️ Leer cambios desde Google Calendar</button>
+                <button id="btnPushToGoogle" class="btn btn-primary">⬆️ Subir / Actualizar los 5 calendarios en Google</button>
+              </div>
+              <hr class="divider" />
+              <div class="form-grid">
+                <div class="field">
+                  <label for="gcalImportTarget">Importar archivo .ics directo a este calendario Google:</label>
+                  <select id="gcalImportTarget"></select>
+                </div>
+                <div class="field" style="justify-content:flex-end;">
+                  <label for="gcalIcsFileInput" class="btn btn-secondary" style="text-align:center;">📂 Elegir archivo .ics y subir a Google</label>
+                  <input id="gcalIcsFileInput" type="file" accept=".ics" class="hidden" />
+                </div>
+              </div>
+            </div>
+            <p id="oauthStatus" class="small-note"></p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Turnos incluidos en la exportación / sincronización</h3>
+            <p>Marca o desmarca los turnos exactos que quieres incluir.</p>
+          </div>
+          <div class="table-actions">
+            <button id="btnSelectAllShifts" class="btn btn-sm">Marcar todos</button>
+            <button id="btnDeselectAllShifts" class="btn btn-sm">Desmarcar todos</button>
+            <span id="selectedCountBadge" class="badge">0 seleccionados</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><input type="checkbox" id="chkMaster" checked /></th>
+                  <th>Fecha</th>
+                  <th>Día</th>
+                  <th>Trabajadora</th>
+                  <th>Turno</th>
+                  <th>Horario</th>
+                  <th>Ciclo</th>
+                  <th>Obs.</th>
+                </tr>
+              </thead>
+              <tbody id="shiftsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-telegram" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <h2>Reglas de Recordatorio Programado (Telegram Bot)</h2>
+            <p>Elige con cuántos días o minutos de antelación quieres recibir el aviso y a qué hora exacta. Si faltan 2 o más días, <code>{cuando}</code> se sustituye por <strong>En X días</strong>.</p>
+          </div>
+
+          <div id="rulesList" class="rules-list"></div>
+
+          <div class="add-rule-box">
+            <h3>Añadir o editar regla de aviso</h3>
+            <div class="form-grid">
+              <div class="field">
+                <label for="ruleType">Momento del disparo</label>
+                <select id="ruleType">
+                  <option value="days_before" selected>X días antes a hora fija (1, 2, 25, 30...)</option>
+                  <option value="day_before">Día anterior a hora fija (1 día antes)</option>
+                  <option value="same_day">Mismo día del turno a hora fija</option>
+                  <option value="minutes_before">Minutos antes del inicio del turno</option>
+                </select>
+              </div>
+              <div class="field" id="ruleDaysField">
+                <label for="ruleDaysBefore">Días antes del turno (ej. 1, 2, 25, 30)</label>
+                <input id="ruleDaysBefore" type="number" min="1" max="365" value="1" />
+              </div>
+              <div class="field" id="ruleTimeField">
+                <label for="ruleFixedTime">Hora exacta de envío (Europe/Madrid)</label>
+                <input id="ruleFixedTime" type="time" value="14:00" />
+              </div>
+              <div class="field hidden" id="ruleMinsField">
+                <label for="ruleMinutes">Minutos antes del inicio</label>
+                <input id="ruleMinutes" type="number" min="5" max="720" step="5" value="30" />
+              </div>
+              <div class="field">
+                <label for="ruleRepeat">Repetición</label>
+                <select id="ruleRepeat">
+                  <option value="all_matching">Cada vez que haya turno seleccionado</option>
+                  <option value="once_next">Solo para el próximo turno</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field" style="margin-top:10px;">
+              <label for="ruleTemplate">Plantilla del mensaje (<code>{cuando}</code>, <code>{fecha_detalle}</code>, <code>{turno}</code>, <code>{inicio}</code>, <code>{fin}</code>, <code>{trabajadora}</code>, <code>{fecha}</code>)</label>
+              <textarea id="ruleTemplate" rows="4">🗓️ &lt;b&gt;Recordatorio de turno&lt;/b&gt;
+• &lt;b&gt;Cuándo:&lt;/b&gt; {cuando} {fecha_detalle}
+• &lt;b&gt;Turno:&lt;/b&gt; {turno}
+• &lt;b&gt;Horario:&lt;/b&gt; {inicio} - {fin}</textarea>
+            </div>
 
             <div class="action-bar">
-              <button id="btnSyncFromGoogle" class="btn btn-secondary">🔄 Leer y sincronizar eventos desde Google</button>
-              <button id="btnPushToGoogle" class="btn btn-primary">🚀 Subir turnos nuevos sin duplicar</button>
-            </div>
-
-            <div class="form-grid" style="margin-top:14px;">
-              <div class="field">
-                <label for="gcalImportTarget">Calendario destino para archivo .ics</label>
-                <select id="gcalImportTarget"></select>
-              </div>
-              <div class="field">
-                <label for="gcalIcsFileInput">Importar archivo .ics directo a Google Calendar</label>
-                <input type="file" id="gcalIcsFileInput" accept=".ics,text/calendar" />
-              </div>
+              <button id="btnAddRule" class="btn btn-primary">+ Añadir regla</button>
+              <button id="btnResetDefaultRules" class="btn btn-secondary">Restaurar reglas (14:00, 20:00 y -30 min)</button>
             </div>
           </div>
-          <div id="oauthStatus" class="small-note">Esperando autorización de Google...</div>
-        </div>
-      </section>
-
-      <section class="card">
-        <div class="card-header">
-          <h2>Selección de turnos activos</h2>
-          <p>Marca o desmarca los turnos que quieres incluir en Google Calendar y en los avisos de Telegram.</p>
-        </div>
-        <div class="table-actions">
-          <button id="btnSelectAllShifts" class="btn btn-sm">Marcar todos</button>
-          <button id="btnDeselectAllShifts" class="btn btn-sm">Desmarcar todos</button>
-          <span id="selectedCountBadge" class="badge">0 seleccionados</span>
-        </div>
-        <div class="table-wrap">
-          <table id="shiftsTable">
-            <thead>
-              <tr>
-                <th><input type="checkbox" id="chkMaster" checked /></th>
-                <th>Fecha</th>
-                <th>Día</th>
-                <th>Trabajadora</th>
-                <th>Turno</th>
-                <th>Horario</th>
-                <th>Ciclo</th>
-                <th>Obs.</th>
-              </tr>
-            </thead>
-            <tbody id="shiftsTbody"></tbody>
-          </table>
-        </div>
-      </section>
-    </main>
-
-    <main id="tab-telegram" class="tab-panel">
-      <section class="card">
-        <div class="card-header">
-          <h2>Reglas de Recordatorio Programado (Telegram Bot)</h2>
-          <p>Cuando el aviso no es del mismo día (por ejemplo, el día anterior), el mensaje incluye automáticamente la fecha y el día de la semana.</p>
         </div>
 
-        <div class="rules-list" id="rulesList"></div>
-
-        <div class="add-rule-box">
-          <h3>Añadir nueva regla de aviso</h3>
+        <div class="card">
+          <div class="card-header">
+            <h2>Sincronización con Cloudflare Worker (Multi-Dispositivo y Hasta 2 Chat IDs)</h2>
+            <p>Guarda la configuración en <code>TURNOS_KV</code> para que cualquier dispositivo (móvil o PC) la recupere al entrar con tu clave, y envía los avisos a 1 o 2 chats de Telegram.</p>
+          </div>
           <div class="form-grid">
             <div class="field">
-              <label for="ruleType">Momento del disparo</label>
-              <select id="ruleType">
-                <option value="day_before">Día anterior a hora fija</option>
-                <option value="minutes_before">Minutos antes del inicio del turno</option>
-                <option value="same_day">Mismo día a hora fija</option>
-              </select>
-            </div>
-            <div class="field" id="ruleTimeField">
-              <label for="ruleFixedTime">Hora exacta (Europe/Madrid)</label>
-              <input type="time" id="ruleFixedTime" value="14:00" />
-            </div>
-            <div class="field hidden" id="ruleMinsField">
-              <label for="ruleMinutes">Minutos de antelación</label>
-              <input type="number" id="ruleMinutes" value="30" min="5" max="720" />
+              <label for="workerUrl">URL del Cloudflare Worker</label>
+              <input id="workerUrl" type="url" value="https://turnos-telegram-bot.skyn3td4phn3.workers.dev" />
             </div>
             <div class="field">
-              <label for="ruleRepeat">Repetición</label>
-              <select id="ruleRepeat">
-                <option value="all_matching">Cada vez que haya turno seleccionado</option>
-                <option value="once">Solo una vez (próximo turno)</option>
-              </select>
+              <label for="apiSecret">Clave API (SYNC_SECRET)</label>
+              <input id="apiSecret" type="password" placeholder="Tu secreto configurado en Worker" />
+            </div>
+            <div class="field">
+              <label for="telegramChatId">Telegram Chat ID principal (1)</label>
+              <input id="telegramChatId" type="text" placeholder="Ej: 123456789" />
+            </div>
+            <div class="field">
+              <label for="telegramChatId2">Telegram Chat ID secundario (2 - pruebas/copia)</label>
+              <input id="telegramChatId2" type="text" placeholder="Opcional durante pruebas" />
             </div>
           </div>
 
-          <div class="field" style="margin-top:12px;">
-            <label for="ruleTemplate">Plantilla del mensaje (<code>{cuando}</code>, <code>{fecha_detalle}</code>, <code>{turno}</code>, <code>{inicio}</code>, <code>{fin}</code>, <code>{trabajadora}</code>, <code>{fecha}</code>)</label>
-            <input type="text" id="ruleTemplate" value="Recuerda: {cuando} {fecha_detalle} turno de {turno} de {inicio} a {fin}" />
+          <div class="preview-box">
+            <div class="preview-label">Vista previa en Telegram:</div>
+            <div id="telegramPreviewMsg" class="tg-bubble"></div>
           </div>
 
           <div class="action-bar">
-            <button id="btnAddRule" class="btn btn-primary">+ Añadir regla</button>
-            <button id="btnResetDefaultRules" class="btn btn-secondary">Restaurar reglas (14:00, 20:00 y -30 min)</button>
+            <button id="btnSyncWorker" class="btn btn-primary">☁️ Guardar y Sincronizar con el Bot</button>
+            <button id="btnTestTelegram" class="btn btn-secondary">📲 Enviar mensaje de prueba ahora</button>
+          </div>
+          <p id="syncFeedback" class="small-note"></p>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Turnos activos que van a recibir aviso</h3>
+            <p>Listado de turnos seleccionados para la trabajadora elegida que entrarán en los avisos programados según las reglas activas.</p>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Día</th>
+                  <th>Turno</th>
+                  <th>Horario</th>
+                  <th>Próximos avisos según reglas activas</th>
+                </tr>
+              </thead>
+              <tbody id="activeReminderShiftsTbody"></tbody>
+            </table>
           </div>
         </div>
       </section>
 
-      <section class="card">
-        <div class="card-header">
-          <h2>Sincronización con Cloudflare Worker (Multi-Dispositivo y Hasta 2 Chat IDs)</h2>
-          <p>Guarda la configuración en <code>TURNOS_KV</code> para que cualquier dispositivo (móvil o PC) la recupere al entrar con tu clave, y envía los avisos a 1 o 2 chats de Telegram.</p>
-        </div>
-
-        <div class="form-grid">
-          <div class="field">
-            <label for="workerUrl">URL del Cloudflare Worker</label>
-            <input type="url" id="workerUrl" placeholder="https://turnos-telegram-bot.skyn3td4phn3.workers.dev" />
+      <section id="tab-import" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <h2>Actualizar Cuadrante (Sin tocar código)</h2>
+            <p>Importa un nuevo CSV o JSON exportado de tu Excel, o proyecta ciclos automáticamente a futuro.</p>
           </div>
-          <div class="field">
-            <label for="apiSecret">Clave API (SYNC_SECRET)</label>
-            <input type="password" id="apiSecret" placeholder="Tu clave secreta" />
+
+          <div class="upload-zone">
+            <input type="file" id="fileImportInput" accept=".csv,.json" />
+            <p>Selecciona un archivo <strong>.csv</strong> (separado por <code>;</code> o <code>,</code>) o <strong>.json</strong></p>
           </div>
-          <div class="field">
-            <label for="telegramChatId">Telegram Chat ID principal (1)</label>
-            <input type="text" id="telegramChatId" placeholder="Ej. 5228040" />
+
+          <hr class="divider" />
+
+          <h3>Proyectar Ciclos Automáticamente</h3>
+          <p class="small-note">Genera nuevas semanas siguiendo la rotación exacta de ciclos 1(6) → 2(4) → 3(5) a partir de la fecha que indiques.</p>
+          <div class="form-grid">
+            <div class="field">
+              <label for="projStart">Lunes de inicio proyección</label>
+              <input id="projStart" type="date" value="2027-01-18" />
+            </div>
+            <div class="field">
+              <label for="projWeeks">Semanas a generar</label>
+              <input id="projWeeks" type="number" min="1" max="52" value="6" />
+            </div>
+            <div class="field">
+              <label for="projStartCycle">Ciclo inicial ese lunes</label>
+              <select id="projStartCycle">
+                <option value="1">Ciclo 1 (6)</option>
+                <option value="2">Ciclo 2 (4)</option>
+                <option value="3" selected>Ciclo 3 (5)</option>
+              </select>
+            </div>
           </div>
-          <div class="field">
-            <label for="telegramChatId2">Telegram Chat ID secundario (2 - pruebas/copia)</label>
-            <input type="text" id="telegramChatId2" placeholder="Opcional durante pruebas" />
+          <div class="action-bar">
+            <button id="btnGenerateProjection" class="btn btn-primary">➕ Añadir semanas al cuadrante</button>
+            <button id="btnResetSeed" class="btn btn-secondary">↺ Restaurar cuadrante base (Nov 2026 - Ene 2027)</button>
           </div>
-        </div>
-
-        <div class="preview-box">
-          <div class="preview-label">Vista previa en Telegram (cuando no es hoy incluye día y fecha):</div>
-          <div id="telegramPreviewMsg" class="tg-bubble">Recuerda: Mañana lunes 30/11/2026 turno de tarde de 14:30 a 22:30</div>
-        </div>
-
-        <div class="action-bar">
-          <button id="btnSyncWorker" class="btn btn-primary">☁ Guardar y Sincronizar con el Bot</button>
-          <button id="btnTestTelegram" class="btn btn-secondary">📲 Enviar mensaje de prueba ahora</button>
-        </div>
-        <div id="syncFeedback" class="small-note"></div>
-
-        <hr class="divider" />
-
-        <div class="card-header">
-          <h3>Turnos activos que van a recibir aviso</h3>
-          <p>Listado de turnos seleccionados para la trabajadora elegida que entrarán en los avisos programados según las reglas activas.</p>
-        </div>
-        <div class="table-wrap">
-          <table id="activeReminderShiftsTable">
-            <thead>
-              <tr>
-                <th>Fecha</th>
-                <th>Día</th>
-                <th>Turno</th>
-                <th>Horario</th>
-                <th>Próximos avisos según reglas activas</th>
-              </tr>
-            </thead>
-            <tbody id="activeReminderShiftsTbody"></tbody>
-          </table>
-        </div>
-      </section>
-    </main>
-
-    <main id="tab-update" class="tab-panel">
-      <section class="card">
-        <div class="card-header">
-          <h2>Cargar Nuevo Cuadrante de la Empresa</h2>
-          <p>Sube el nuevo <strong>.CSV</strong> o <strong>.JSON</strong> cuando la empresa entregue las fechas posteriores al 17/18 de enero de 2027, o proyecta los ciclos 1–6.</p>
-        </div>
-
-        <div class="upload-zone" id="uploadZone">
-          <input type="file" id="fileImportInput" accept=".csv,.json" />
-          <p><strong>Toca aquí para elegir un archivo .CSV o .JSON desde el móvil u ordenador</strong></p>
-          <p class="small-note">Compatible con la pestaña <code>Turnos Detallados</code> de tu Excel exportada a CSV.</p>
-        </div>
-
-        <hr class="divider" />
-
-        <div class="card-header">
-          <h3>Proyectar semanas desde la matriz de Ciclos (1 a 6)</h3>
-          <p>Genera semanas adicionales siguiendo la rotación oficial (Ciclo 1+6 → Ciclo 2+4 → Ciclo 3+5) con <code>A=ADYNA</code>.</p>
-        </div>
-        <div class="form-grid">
-          <div class="field">
-            <label for="projStart">Lunes de inicio</label>
-            <input type="date" id="projStart" value="2027-01-18" />
-          </div>
-          <div class="field">
-            <label for="projWeeks">Semanas a generar</label>
-            <input type="number" id="projWeeks" value="6" min="1" max="52" />
-          </div>
-          <div class="field">
-            <label for="projStartCycle">Ciclo inicial</label>
-            <select id="projStartCycle">
-              <option value="3" selected>Ciclo 3 y 5 (18/01/2027)</option>
-              <option value="1">Ciclo 1 y 6</option>
-              <option value="2">Ciclo 2 y 4</option>
-            </select>
-          </div>
-        </div>
-        <div class="action-bar">
-          <button id="btnGenerateProjection" class="btn btn-primary">➕ Añadir semanas proyectadas</button>
-          <button id="btnResetSeed" class="btn btn-secondary">↺ Restaurar datos base (23 Nov - 17 Ene)</button>
         </div>
       </section>
     </main>
   </div>
 
-  <script src="./data.js"></script>
-  <script src="./app.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+  </script>
 </body>
 </html>
