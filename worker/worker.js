@@ -1,4 +1,4 @@
-// Cloudflare Worker - Turnos & Avisos Bot (Multi-Dispositivo + Destino por Regla + Cron 5 min)
+// Cloudflare Worker - Turnos & Avisos Bot (Multi-Dispositivo + Fecha/Hora Exacta + Filtro Turnos + Cron 5 min)
 
 const MADRID_TZ = "Europe/Madrid";
 
@@ -84,16 +84,16 @@ function buildMessageText(template, shift, cuandoLabel, includeDateDetail) {
   const fechaEs = shift.fecha_es || formatDateEs(shift.fecha);
   const diaLower = (shift.dia_semana || "").toLowerCase();
   const fechaDetalle = includeDateDetail ? `${diaLower} ${fechaEs}`.trim() : "";
-  const turnoLower = (shift.turno || "").toLowerCase();
+  const turnoUpper = String(shift.turno || "").toUpperCase();
 
   const raw = template || "🗓️ <b>Recordatorio de turno</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}";
   const filled = raw
     .replaceAll("{cuando}", cuandoLabel)
     .replaceAll("{fecha_detalle}", fechaDetalle)
-    .replaceAll("{turno}", turnoLower)
+    .replaceAll("{turno}", turnoUpper)
     .replaceAll("{inicio}", shift.hora_inicio || "")
     .replaceAll("{fin}", shift.hora_fin || "")
-    .replaceAll("{trabajadora}", shift.trabajadora || "")
+    .replaceAll("{trabajadora}", String(shift.trabajadora || "").toUpperCase())
     .replaceAll("{fecha}", fechaEs);
 
   return formatToTelegramHtml(filled);
@@ -155,6 +155,20 @@ function getChatIdsForTarget(cfg, targetChats = "both") {
   return selected;
 }
 
+function shiftMatchesRuleFilter(rule, shift, cfg) {
+  const filterMode = rule?.shiftFilter || "all";
+  const turnoUpper = String(shift?.turno || "").toUpperCase();
+  if (filterMode === "morning") return turnoUpper.includes("MAÑ");
+  if (filterMode === "afternoon") return turnoUpper.includes("TAR");
+  if (filterMode === "highlighted") {
+    const ruleIds = Array.isArray(rule?.highlightedShiftIds) ? rule.highlightedShiftIds : [];
+    const globalIds = Array.isArray(cfg?.highlightedShiftIds) ? cfg.highlightedShiftIds : [];
+    const allowed = ruleIds.length > 0 ? ruleIds : globalIds;
+    return allowed.includes(shift.id);
+  }
+  return true;
+}
+
 async function processScheduledReminders(env) {
   if (!env.TURNOS_KV || !env.TELEGRAM_BOT_TOKEN) return;
 
@@ -173,8 +187,32 @@ async function processScheduledReminders(env) {
     const ruleChatIds = getChatIdsForTarget(cfg, rule.targetChats || "both");
     if (ruleChatIds.length === 0) continue;
 
+    if (rule.type === "exact_datetime") {
+      const targetDate = String(rule.exactDate || "").trim();
+      const targetMins = parseHhMmToMinutes(rule.fixedTime || "09:00");
+      if (!targetDate || targetMins === null || targetDate !== now.isoDate) continue;
+      const diff = now.minutesOfDay - targetMins;
+      if (diff < 0 || diff >= 5) continue;
+
+      const matchingShifts = shifts.filter(s => shiftMatchesRuleFilter(rule, s, cfg));
+      const baseShift = matchingShifts[0] || shifts[0];
+      if (!baseShift) continue;
+
+      const msgHtml = buildMessageText(rule.template, baseShift, "Hoy", true);
+      for (const chatId of ruleChatIds) {
+        const dedupKey = `sent:${chatId}:${rule.id}:${targetDate}:${rule.fixedTime}`;
+        const alreadySent = await env.TURNOS_KV.get(dedupKey);
+        if (alreadySent) continue;
+
+        await sendTelegramMessage(env.TELEGRAM_BOT_TOKEN, chatId, msgHtml);
+        await env.TURNOS_KV.put(dedupKey, new Date().toISOString(), { expirationTtl: 60 * 60 * 48 });
+      }
+      continue;
+    }
+
     for (const shift of shifts) {
       if (!shift.fecha || !shift.hora_inicio) continue;
+      if (!shiftMatchesRuleFilter(rule, shift, cfg)) continue;
 
       let triggerDateIso = null;
       let triggerMinutes = null;
@@ -253,7 +291,7 @@ export default {
       return jsonResponse({
         ok: true,
         service: "turnos-telegram-bot",
-        version: "1.2.7",
+        version: "1.2.8",
         madridNow: getMadridParts(new Date())
       });
     }
@@ -308,9 +346,9 @@ export default {
         if (firstRule?.type === "days_before") {
           const d = Math.max(1, Number(firstRule.daysBefore || 1));
           sampleCuando = d === 1 ? "Mañana" : `En ${d} días`;
-        } else if (firstRule?.type === "same_day" || firstRule?.type === "minutes_before") {
+        } else if (firstRule?.type === "same_day" || firstRule?.type === "minutes_before" || firstRule?.type === "exact_datetime") {
           sampleCuando = "Hoy";
-          sampleIncludeDetail = false;
+          sampleIncludeDetail = firstRule?.type === "exact_datetime";
         }
         const preview = buildMessageText(firstRuleTpl, sampleShift, sampleCuando, sampleIncludeDetail);
         const testMsg = `✅ <b>Prueba Turnos &amp; Avisos Bot</b>\n\n${preview}`;
@@ -330,6 +368,7 @@ export default {
         chatId: chat1 || chat2,
         chatId2: chat2 || "",
         chatIds: allChats,
+        highlightedShiftIds: Array.isArray(payload.highlightedShiftIds) ? payload.highlightedShiftIds : [],
         workerName: payload.workerName || "ADYNA",
         googleClientId: payload.googleClientId || "",
         timezone: payload.timezone || MADRID_TZ,
