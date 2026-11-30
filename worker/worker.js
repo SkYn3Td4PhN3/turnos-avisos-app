@@ -170,6 +170,12 @@ async function processScheduledReminders(env) {
         triggerMinutes = parseHhMmToMinutes(rule.fixedTime || "20:00");
         cuandoLabel = "Mañana";
         includeDateDetail = true;
+      } else if (rule.type === "days_before") {
+        const daysBefore = Math.max(1, Number(rule.daysBefore || 1));
+        triggerDateIso = addDaysIso(shift.fecha, -daysBefore);
+        triggerMinutes = parseHhMmToMinutes(rule.fixedTime || "14:00");
+        cuandoLabel = daysBefore === 1 ? "Mañana" : `En ${daysBefore} días`;
+        includeDateDetail = true;
       } else if (rule.type === "same_day") {
         triggerDateIso = shift.fecha;
         triggerMinutes = parseHhMmToMinutes(rule.fixedTime || "08:00");
@@ -231,7 +237,7 @@ export default {
       return jsonResponse({
         ok: true,
         service: "turnos-telegram-bot",
-        version: "1.2.5",
+        version: "1.2.6",
         madridNow: getMadridParts(new Date())
       });
     }
@@ -276,9 +282,19 @@ export default {
           hora_fin: "22:30",
           trabajadora: payload.workerName || "ADYNA"
         };
-        const firstRuleTpl = (Array.isArray(payload.rules) && payload.rules[0]?.template) ||
+        const firstRule = Array.isArray(payload.rules) ? payload.rules[0] : null;
+        const firstRuleTpl = firstRule?.template ||
           "🗓️ <b>Recordatorio de turno</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}";
-        const preview = buildMessageText(firstRuleTpl, sampleShift, "Mañana", true);
+        let sampleCuando = "Mañana";
+        let sampleIncludeDetail = true;
+        if (firstRule?.type === "days_before") {
+          const d = Math.max(1, Number(firstRule.daysBefore || 1));
+          sampleCuando = d === 1 ? "Mañana" : `En ${d} días`;
+        } else if (firstRule?.type === "same_day" || firstRule?.type === "minutes_before") {
+          sampleCuando = "Hoy";
+          sampleIncludeDetail = false;
+        }
+        const preview = buildMessageText(firstRuleTpl, sampleShift, sampleCuando, sampleIncludeDetail);
         const testMsg = `✅ <b>Prueba Turnos &amp; Avisos Bot</b>\n\n${preview}`;
 
         for (const cid of chatIds) {
