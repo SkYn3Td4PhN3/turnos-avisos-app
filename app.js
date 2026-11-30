@@ -1,5 +1,5 @@
-// v1.2.5 - Turnos & Avisos Bot PWA Controller
-const APP_VERSION = "v1.2.5";
+// v1.2.6 - Turnos & Avisos Bot PWA Controller
+const APP_VERSION = "v1.2.6";
 
 const STORAGE_KEYS = {
   SHIFTS: "turnos_pwa_shifts_v1",
@@ -31,7 +31,8 @@ const DEFAULT_RULES = [
   {
     id: "rule-1",
     enabled: true,
-    type: "day_before",
+    type: "days_before",
+    daysBefore: 1,
     fixedTime: "14:00",
     minutesBefore: 0,
     repeat: "all_matching",
@@ -40,7 +41,8 @@ const DEFAULT_RULES = [
   {
     id: "rule-2",
     enabled: true,
-    type: "day_before",
+    type: "days_before",
+    daysBefore: 1,
     fixedTime: "20:00",
     minutesBefore: 0,
     repeat: "all_matching",
@@ -50,6 +52,7 @@ const DEFAULT_RULES = [
     id: "rule-3",
     enabled: true,
     type: "minutes_before",
+    daysBefore: 0,
     fixedTime: "",
     minutesBefore: 30,
     repeat: "all_matching",
@@ -1074,6 +1077,16 @@ function renderShiftsTable() {
   updateSelectedBadge();
 }
 
+function formatRuleShortBadge(r) {
+  if (r.type === "days_before") {
+    const d = Math.max(1, Number(r.daysBefore || 1));
+    return d === 1 ? `1 día ant. ${r.fixedTime}h` : `${d} días ant. ${r.fixedTime}h`;
+  }
+  if (r.type === "day_before") return `Día ant. ${r.fixedTime}h`;
+  if (r.type === "minutes_before") return `-${r.minutesBefore} min`;
+  return `Mismo día ${r.fixedTime}h`;
+}
+
 function renderActiveReminderShiftsTable() {
   const workerEl = document.getElementById("workerSelect");
   const workerName = String(workerEl ? workerEl.value : "ADYNA").toUpperCase();
@@ -1095,7 +1108,7 @@ function renderActiveReminderShiftsTable() {
   }
 
   const ruleSummary = enabledRules.length > 0
-    ? enabledRules.map(r => r.type === "day_before" ? `Día ant. ${r.fixedTime}h` : r.type === "minutes_before" ? `-${r.minutesBefore} min` : `Mismo día ${r.fixedTime}h`).join(" · ")
+    ? enabledRules.map(formatRuleShortBadge).join(" · ")
     : "Sin reglas activas";
 
   rowsToShow.forEach(s => {
@@ -1126,10 +1139,26 @@ function updateSelectedBadge() {
   badge.textContent = `${count} de ${filtered.length} seleccionados`;
 }
 
+function updateRuleFieldsVisibility() {
+  const typeEl = document.getElementById("ruleType");
+  const rType = typeEl ? typeEl.value : "days_before";
+  const isMins = rType === "minutes_before";
+  const isDays = rType === "days_before";
+
+  const minsField = document.getElementById("ruleMinsField");
+  const timeField = document.getElementById("ruleTimeField");
+  const daysField = document.getElementById("ruleDaysField");
+
+  if (minsField) minsField.classList.toggle("hidden", !isMins);
+  if (timeField) timeField.classList.toggle("hidden", isMins);
+  if (daysField) daysField.classList.toggle("hidden", !isDays);
+}
+
 function setRuleFormMode(ruleObj = null) {
   const titleEl = document.querySelector(".add-rule-box h3");
   const addBtn = document.getElementById("btnAddRule");
   const typeEl = document.getElementById("ruleType");
+  const daysEl = document.getElementById("ruleDaysBefore");
   const timeEl = document.getElementById("ruleFixedTime");
   const minsEl = document.getElementById("ruleMinutes");
   const repeatEl = document.getElementById("ruleRepeat");
@@ -1139,7 +1168,9 @@ function setRuleFormMode(ruleObj = null) {
     editingRuleId = ruleObj.id;
     if (titleEl) titleEl.textContent = "Editando regla de aviso";
     if (addBtn) addBtn.textContent = "Guardar cambios de regla";
-    if (typeEl) typeEl.value = ruleObj.type || "day_before";
+    const resolvedType = ruleObj.type === "day_before" ? "days_before" : (ruleObj.type || "days_before");
+    if (typeEl) typeEl.value = resolvedType;
+    if (daysEl) daysEl.value = String(Math.max(1, Number(ruleObj.daysBefore || 1)));
     if (timeEl) timeEl.value = ruleObj.fixedTime || "14:00";
     if (minsEl) minsEl.value = String(ruleObj.minutesBefore || 30);
     if (repeatEl) repeatEl.value = ruleObj.repeat || "all_matching";
@@ -1150,11 +1181,7 @@ function setRuleFormMode(ruleObj = null) {
     if (addBtn) addBtn.textContent = "+ Añadir regla";
   }
 
-  const isMins = (typeEl ? typeEl.value : "day_before") === "minutes_before";
-  const minsField = document.getElementById("ruleMinsField");
-  const timeField = document.getElementById("ruleTimeField");
-  if (minsField) minsField.classList.toggle("hidden", !isMins);
-  if (timeField) timeField.classList.toggle("hidden", isMins);
+  updateRuleFieldsVisibility();
   updatePreview();
 }
 
@@ -1197,11 +1224,19 @@ function renderRules() {
   if (!list) return;
   list.innerHTML = "";
   rules.forEach((r, idx) => {
-    const timingLabel = r.type === "day_before"
-      ? `Día anterior a las ${r.fixedTime}h`
-      : r.type === "minutes_before"
-      ? `${r.minutesBefore} minutos antes del inicio`
-      : `Mismo día a las ${r.fixedTime}h`;
+    let timingLabel = "";
+    if (r.type === "days_before") {
+      const d = Math.max(1, Number(r.daysBefore || 1));
+      timingLabel = d === 1
+        ? `1 día antes (día anterior) a las ${r.fixedTime}h`
+        : `${d} días antes a las ${r.fixedTime}h`;
+    } else if (r.type === "day_before") {
+      timingLabel = `Día anterior a las ${r.fixedTime}h`;
+    } else if (r.type === "minutes_before") {
+      timingLabel = `${r.minutesBefore} minutos antes del inicio`;
+    } else {
+      timingLabel = `Mismo día a las ${r.fixedTime}h`;
+    }
     const repeatLabel = r.repeat === "all_matching" ? "Se repite en cada turno seleccionado" : "Solo una vez";
 
     const card = document.createElement("div");
@@ -1239,9 +1274,8 @@ function renderRules() {
   });
 }
 
-function formatPreviewMessage(tpl, isToday, workerName) {
-  const cuando = isToday ? "Hoy" : "Mañana";
-  const fechaDetalle = isToday ? "" : "lunes 30/11/2026";
+function formatPreviewMessage(tpl, cuando, includeDateDetail, workerName) {
+  const fechaDetalle = includeDateDetail ? "lunes 30/11/2026" : "";
   return String(tpl || "")
     .replaceAll("{cuando}", cuando)
     .replaceAll("{fecha_detalle}", fechaDetalle)
@@ -1258,15 +1292,27 @@ function formatPreviewMessage(tpl, isToday, workerName) {
 function updatePreview() {
   const tplEl = document.getElementById("ruleTemplate");
   const typeEl = document.getElementById("ruleType");
+  const daysEl = document.getElementById("ruleDaysBefore");
   const workerEl = document.getElementById("workerSelect");
   const previewEl = document.getElementById("telegramPreviewMsg");
   if (!previewEl) return;
 
   const tpl = (tplEl ? tplEl.value : "") || VISUAL_PRESETS[0].template;
-  const rType = typeEl ? typeEl.value : "day_before";
-  const isToday = rType === "minutes_before" || rType === "same_day";
+  const rType = typeEl ? typeEl.value : "days_before";
   const workerName = workerEl ? workerEl.value : "ADYNA";
-  const withTags = formatPreviewMessage(tpl, isToday, workerName)
+
+  let cuando = "Mañana";
+  let includeDateDetail = true;
+  if (rType === "minutes_before" || rType === "same_day") {
+    cuando = "Hoy";
+    includeDateDetail = false;
+  } else if (rType === "days_before") {
+    const d = Math.max(1, Number(daysEl ? daysEl.value : 1));
+    cuando = d === 1 ? "Mañana" : `En ${d} días`;
+    includeDateDetail = true;
+  }
+
+  const withTags = formatPreviewMessage(tpl, cuando, includeDateDetail, workerName)
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
     .replace(/\*([^*]+)\*/g, "<b>$1</b>");
   previewEl.innerHTML = withTags;
@@ -1480,6 +1526,7 @@ document.addEventListener("DOMContentLoaded", () => {
   applyVersionLabels();
   loadState();
   syncInputsFromConfig();
+  updateRuleFieldsVisibility();
   renderAllViews();
 
   document.querySelectorAll(".tab-btn").forEach(btn => {
@@ -1570,21 +1617,21 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const ruleTypeEl = document.getElementById("ruleType");
   if (ruleTypeEl) {
-    ruleTypeEl.addEventListener("change", e => {
-      const isMins = e.target.value === "minutes_before";
-      const minsField = document.getElementById("ruleMinsField");
-      const timeField = document.getElementById("ruleTimeField");
-      if (minsField) minsField.classList.toggle("hidden", !isMins);
-      if (timeField) timeField.classList.toggle("hidden", isMins);
+    ruleTypeEl.addEventListener("change", () => {
+      updateRuleFieldsVisibility();
       updatePreview();
     });
   }
+
+  const ruleDaysEl = document.getElementById("ruleDaysBefore");
+  if (ruleDaysEl) ruleDaysEl.addEventListener("input", updatePreview);
 
   const ruleTplEl = document.getElementById("ruleTemplate");
   if (ruleTplEl) ruleTplEl.addEventListener("input", updatePreview);
 
   bindClick("btnAddRule", () => {
-    const type = document.getElementById("ruleType")?.value || "day_before";
+    const type = document.getElementById("ruleType")?.value || "days_before";
+    const daysBefore = Math.max(1, Number(document.getElementById("ruleDaysBefore")?.value || 1));
     const fixedTime = document.getElementById("ruleFixedTime")?.value || "14:00";
     const minutesBefore = Number(document.getElementById("ruleMinutes")?.value || 30);
     const repeat = document.getElementById("ruleRepeat")?.value || "all_matching";
@@ -1596,6 +1643,7 @@ document.addEventListener("DOMContentLoaded", () => {
         rules[idx] = {
           ...rules[idx],
           type,
+          daysBefore: type === "days_before" ? daysBefore : (type === "day_before" ? 1 : 0),
           fixedTime,
           minutesBefore,
           repeat,
@@ -1608,6 +1656,7 @@ document.addEventListener("DOMContentLoaded", () => {
         id: "rule-" + Date.now(),
         enabled: true,
         type,
+        daysBefore: type === "days_before" ? daysBefore : (type === "day_before" ? 1 : 0),
         fixedTime,
         minutesBefore,
         repeat,
