@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Turnos &amp; Avisos Bot · v1.2.6</title>
+  <title>Turnos &amp; Avisos Bot · v1.2.7</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
@@ -17,7 +17,7 @@
   <div id="lockScreen" class="lock-overlay">
     <div class="lock-card">
       <div class="brand-badge" style="margin: 0 auto 12px;">🔒</div>
-      <h2>Turnos &amp; Avisos Bot <span class="ver-tag">v1.2.6</span></h2>
+      <h2>Turnos &amp; Avisos Bot <span class="ver-tag">v1.2.7</span></h2>
       <p>Introduce tu clave (<code>SYNC_SECRET</code>) para cargar tu configuración desde la nube y desbloquear la aplicación en cualquiera de tus dispositivos.</p>
       <div class="field" style="margin-top:14px; text-align:left;">
         <label for="unlockPassword">Clave de acceso (SYNC_SECRET)</label>
@@ -37,7 +37,7 @@
       <div class="brand">
         <div class="brand-badge">🗓️</div>
         <div>
-          <h1>Turnos &amp; Avisos Bot <span class="ver-tag">v1.2.6</span></h1>
+          <h1>Turnos &amp; Avisos Bot <span class="ver-tag">v1.2.7</span></h1>
           <p class="subtitle">Sincronización en nube · 5 Calendarios Google · Telegram</p>
         </div>
       </div>
@@ -161,7 +161,7 @@
         <div class="card">
           <div class="card-header">
             <h2>Reglas de Recordatorio Programado (Telegram Bot)</h2>
-            <p>Elige con cuántos días o minutos de antelación quieres recibir el aviso y a qué hora exacta. Si faltan 2 o más días, <code>{cuando}</code> se sustituye por <strong>En X días</strong>.</p>
+            <p>Por defecto las reglas se activan para enviar a <strong>ambos Chat IDs</strong> si tienes los dos rellenos, y en cada regla puedes elegir si va a ambos o solo a uno.</p>
           </div>
 
           <div id="rulesList" class="rules-list"></div>
@@ -189,6 +189,14 @@
               <div class="field hidden" id="ruleMinsField">
                 <label for="ruleMinutes">Minutos antes del inicio</label>
                 <input id="ruleMinutes" type="number" min="5" max="720" step="5" value="30" />
+              </div>
+              <div class="field">
+                <label for="ruleTargetChats">Destinatarios Telegram de esta regla</label>
+                <select id="ruleTargetChats">
+                  <option value="both" selected>Ambos Telegrams (Chat 1 y Chat 2)</option>
+                  <option value="chat1">Solo Chat ID principal (1)</option>
+                  <option value="chat2">Solo Chat ID secundario (2)</option>
+                </select>
               </div>
               <div class="field">
                 <label for="ruleRepeat">Repetición</label>
