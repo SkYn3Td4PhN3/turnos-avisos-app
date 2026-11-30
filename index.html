@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Turnos &amp; Avisos Bot · v1.2.7</title>
+  <title>Turnos &amp; Avisos Bot · v1.2.8</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
@@ -17,7 +17,7 @@
   <div id="lockScreen" class="lock-overlay">
     <div class="lock-card">
       <div class="brand-badge" style="margin: 0 auto 12px;">🔒</div>
-      <h2>Turnos &amp; Avisos Bot <span class="ver-tag">v1.2.7</span></h2>
+      <h2>Turnos &amp; Avisos Bot <span class="ver-tag">v1.2.8</span></h2>
       <p>Introduce tu clave (<code>SYNC_SECRET</code>) para cargar tu configuración desde la nube y desbloquear la aplicación en cualquiera de tus dispositivos.</p>
       <div class="field" style="margin-top:14px; text-align:left;">
         <label for="unlockPassword">Clave de acceso (SYNC_SECRET)</label>
@@ -37,7 +37,7 @@
       <div class="brand">
         <div class="brand-badge">🗓️</div>
         <div>
-          <h1>Turnos &amp; Avisos Bot <span class="ver-tag">v1.2.7</span></h1>
+          <h1>Turnos &amp; Avisos Bot <span class="ver-tag">v1.2.8</span></h1>
           <p class="subtitle">Sincronización en nube · 5 Calendarios Google · Telegram</p>
         </div>
       </div>
@@ -161,7 +161,7 @@
         <div class="card">
           <div class="card-header">
             <h2>Reglas de Recordatorio Programado (Telegram Bot)</h2>
-            <p>Por defecto las reglas se activan para enviar a <strong>ambos Chat IDs</strong> si tienes los dos rellenos, y en cada regla puedes elegir si va a ambos o solo a uno.</p>
+            <p>Puedes crear reglas por <strong>fecha y hora exactas</strong>, por <strong>X días antes</strong> o por <strong>minutos antes</strong>, elegir a qué turnos aplican o destacar turnos concretos, y ver en cada regla los <strong>Chat IDs</strong> configurados. <code>{turno}</code> siempre se envía en MAYÚSCULAS.</p>
           </div>
 
           <div id="rulesList" class="rules-list"></div>
@@ -170,13 +170,16 @@
             <h3>Añadir o editar regla de aviso</h3>
             <div class="form-grid">
               <div class="field">
-                <label for="ruleType">Momento del disparo</label>
+                <label for="ruleType">Tipo de regla</label>
                 <select id="ruleType">
-                  <option value="days_before" selected>X días antes a hora fija (1, 2, 25, 30...)</option>
-                  <option value="day_before">Día anterior a hora fija (1 día antes)</option>
-                  <option value="same_day">Mismo día del turno a hora fija</option>
+                  <option value="exact_datetime" selected>Fecha y hora exactas</option>
+                  <option value="days_before">X días antes a hora fija (1, 2, 25, 30...)</option>
                   <option value="minutes_before">Minutos antes del inicio del turno</option>
                 </select>
+              </div>
+              <div class="field" id="ruleExactDateField">
+                <label for="ruleExactDate">Fecha exacta del aviso</label>
+                <input id="ruleExactDate" type="date" value="2026-12-01" />
               </div>
               <div class="field" id="ruleDaysField">
                 <label for="ruleDaysBefore">Días antes del turno (ej. 1, 2, 25, 30)</label>
@@ -189,6 +192,15 @@
               <div class="field hidden" id="ruleMinsField">
                 <label for="ruleMinutes">Minutos antes del inicio</label>
                 <input id="ruleMinutes" type="number" min="5" max="720" step="5" value="30" />
+              </div>
+              <div class="field">
+                <label for="ruleShiftFilter">Turnos a los que aplica la regla</label>
+                <select id="ruleShiftFilter">
+                  <option value="all" selected>Todos los turnos seleccionados</option>
+                  <option value="morning">Solo turnos de MAÑANA</option>
+                  <option value="afternoon">Solo turnos de TARDE</option>
+                  <option value="highlighted">Solo turnos destacados</option>
+                </select>
               </div>
               <div class="field">
                 <label for="ruleTargetChats">Destinatarios Telegram de esta regla</label>
@@ -205,6 +217,11 @@
                   <option value="once_next">Solo para el próximo turno</option>
                 </select>
               </div>
+            </div>
+
+            <div id="ruleHighlightBox" class="field hidden" style="margin-top:10px;">
+              <label for="ruleHighlightedShifts">Turnos destacados para esta regla (selecciona uno o varios)</label>
+              <select id="ruleHighlightedShifts" multiple size="5" style="min-height:110px;"></select>
             </div>
 
             <div class="field" style="margin-top:10px;">
@@ -261,12 +278,13 @@
         <div class="card">
           <div class="card-header">
             <h3>Turnos activos que van a recibir aviso</h3>
-            <p>Listado de turnos seleccionados para la trabajadora elegida que entrarán en los avisos programados según las reglas activas.</p>
+            <p>Listado de turnos seleccionados para la trabajadora elegida que entrarán en los avisos programados según las reglas activas. Puedes marcar turnos como destacados (⭐) para reglas filtradas.</p>
           </div>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
+                  <th>Destacado</th>
                   <th>Fecha</th>
                   <th>Día</th>
                   <th>Turno</th>
