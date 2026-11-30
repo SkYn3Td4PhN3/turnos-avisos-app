@@ -1,5 +1,5 @@
-// v1.2.6 - Turnos & Avisos Bot PWA Controller
-const APP_VERSION = "v1.2.6";
+// v1.2.7 - Turnos & Avisos Bot PWA Controller
+const APP_VERSION = "v1.2.7";
 
 const STORAGE_KEYS = {
   SHIFTS: "turnos_pwa_shifts_v1",
@@ -35,6 +35,7 @@ const DEFAULT_RULES = [
     daysBefore: 1,
     fixedTime: "14:00",
     minutesBefore: 0,
+    targetChats: "both",
     repeat: "all_matching",
     template: "🗓️ <b>Recordatorio de turno</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}"
   },
@@ -45,6 +46,7 @@ const DEFAULT_RULES = [
     daysBefore: 1,
     fixedTime: "20:00",
     minutesBefore: 0,
+    targetChats: "both",
     repeat: "all_matching",
     template: "📌 <b>AVISO DE TURNO</b>\n<b>{cuando}</b> {fecha_detalle}\n🕒 <b>{inicio} a {fin}</b> · <b>{turno}</b>"
   },
@@ -55,6 +57,7 @@ const DEFAULT_RULES = [
     daysBefore: 0,
     fixedTime: "",
     minutesBefore: 30,
+    targetChats: "both",
     repeat: "all_matching",
     template: "⚡ <b>¡Turno en marcha!</b>\n{cuando} toca <b>{turno}</b> de <b>{inicio}</b> a <b>{fin}</b> ({trabajadora})."
   }
@@ -137,6 +140,13 @@ function showAppView() {
   if (appShell) appShell.classList.remove("hidden");
 }
 
+function normalizeRuleItem(r) {
+  return {
+    ...r,
+    targetChats: r?.targetChats || "both"
+  };
+}
+
 function applyCloudConfig(cloudCfg) {
   if (!cloudCfg || typeof cloudCfg !== "object") return;
   const workerSelect = document.getElementById("workerSelect");
@@ -148,12 +158,14 @@ function applyCloudConfig(cloudCfg) {
   }
   if (cloudCfg.chatId2 !== undefined) {
     config.telegramChatId2 = String(cloudCfg.chatId2 || "");
+  } else if (Array.isArray(cloudCfg.chatIds) && cloudCfg.chatIds[1]) {
+    config.telegramChatId2 = String(cloudCfg.chatIds[1]);
   }
   if (cloudCfg.googleClientId) {
     config.googleClientId = String(cloudCfg.googleClientId);
   }
   if (Array.isArray(cloudCfg.rules) && cloudCfg.rules.length > 0) {
-    rules = cloudCfg.rules;
+    rules = cloudCfg.rules.map(normalizeRuleItem);
   }
   if (Array.isArray(cloudCfg.shifts) && cloudCfg.shifts.length > 0) {
     const workerName = String(cloudCfg.workerName || (workerSelect ? workerSelect.value : "ADYNA")).toUpperCase();
@@ -270,7 +282,7 @@ async function handleUnlock() {
   syncInputsFromConfig();
   showAppView();
 
-  await pullConfigFromCloud(inputVal, targetUrl, true);
+  await pullConfigFromCloud(inputVal, targetUrl, false);
 }
 
 function loadState() {
@@ -295,7 +307,7 @@ function loadState() {
 
   const parsedRules = safeJsonParse(localStorage.getItem(STORAGE_KEYS.RULES), null);
   rules = Array.isArray(parsedRules) && parsedRules.length > 0
-    ? parsedRules
+    ? parsedRules.map(normalizeRuleItem)
     : JSON.parse(JSON.stringify(DEFAULT_RULES));
 
   const parsedCfg = safeJsonParse(localStorage.getItem(STORAGE_KEYS.CONFIG), null);
@@ -1161,6 +1173,7 @@ function setRuleFormMode(ruleObj = null) {
   const daysEl = document.getElementById("ruleDaysBefore");
   const timeEl = document.getElementById("ruleFixedTime");
   const minsEl = document.getElementById("ruleMinutes");
+  const targetEl = document.getElementById("ruleTargetChats");
   const repeatEl = document.getElementById("ruleRepeat");
   const tplEl = document.getElementById("ruleTemplate");
 
@@ -1173,12 +1186,14 @@ function setRuleFormMode(ruleObj = null) {
     if (daysEl) daysEl.value = String(Math.max(1, Number(ruleObj.daysBefore || 1)));
     if (timeEl) timeEl.value = ruleObj.fixedTime || "14:00";
     if (minsEl) minsEl.value = String(ruleObj.minutesBefore || 30);
+    if (targetEl) targetEl.value = ruleObj.targetChats || "both";
     if (repeatEl) repeatEl.value = ruleObj.repeat || "all_matching";
     if (tplEl) tplEl.value = ruleObj.template || "";
   } else {
     editingRuleId = null;
     if (titleEl) titleEl.textContent = "Añadir o editar regla de aviso";
     if (addBtn) addBtn.textContent = "+ Añadir regla";
+    if (targetEl) targetEl.value = "both";
   }
 
   updateRuleFieldsVisibility();
@@ -1218,6 +1233,12 @@ function ensureVisualPresetsBar() {
   tplEl.parentElement.insertBefore(bar, tplEl);
 }
 
+function formatTargetLabel(targetChats) {
+  if (targetChats === "chat1") return "Solo Chat 1";
+  if (targetChats === "chat2") return "Solo Chat 2";
+  return "Ambos Telegrams";
+}
+
 function renderRules() {
   ensureVisualPresetsBar();
   const list = document.getElementById("rulesList");
@@ -1238,12 +1259,13 @@ function renderRules() {
       timingLabel = `Mismo día a las ${r.fixedTime}h`;
     }
     const repeatLabel = r.repeat === "all_matching" ? "Se repite en cada turno seleccionado" : "Solo una vez";
+    const destLabel = formatTargetLabel(r.targetChats || "both");
 
     const card = document.createElement("div");
     card.className = "rule-card";
     card.innerHTML = `
       <div class="rule-info">
-        <strong>${timingLabel} · <span style="color:var(--primary)">${repeatLabel}</span></strong>
+        <strong>${timingLabel} · <span style="color:var(--primary)">${destLabel}</span> · <span style="color:var(--muted)">${repeatLabel}</span></strong>
         <span>${String(r.template || "").replace(/<\/?b>/g, "").replace(/\*/g, "")}</span>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1260,6 +1282,9 @@ function renderRules() {
     });
     card.querySelector("input[type=checkbox]").addEventListener("change", e => {
       rules[idx].enabled = e.target.checked;
+      if (e.target.checked && !rules[idx].targetChats) {
+        rules[idx].targetChats = "both";
+      }
       saveState();
       renderActiveReminderShiftsTable();
     });
@@ -1484,15 +1509,17 @@ async function syncWithWorker(isTest = false) {
   const workerName = String(workerEl ? workerEl.value : "ADYNA").toUpperCase();
   const activeShifts = shifts.filter(s => selectedIds.has(s.id) && String(s.trabajadora || "").toUpperCase() === workerName);
   const chatIds = [config.telegramChatId, config.telegramChatId2].filter(Boolean);
+  const enabledRules = rules.filter(r => r.enabled).map(normalizeRuleItem);
 
   const payload = {
     action: isTest ? "test" : "sync",
     chatId: config.telegramChatId,
+    chatId2: config.telegramChatId2 || "",
     chatIds,
     workerName,
     googleClientId: config.googleClientId,
     timezone: "Europe/Madrid",
-    rules: rules.filter(r => r.enabled),
+    rules: enabledRules,
     shifts: activeShifts
   };
 
@@ -1514,7 +1541,7 @@ async function syncWithWorker(isTest = false) {
     if (!res.ok) throw new Error(data.error || "Error HTTP " + res.status);
     if (feedback) {
       feedback.textContent = isTest
-        ? `✅ Mensaje de prueba enviado a ${chatIds.length} chat(s) de Telegram.`
+        ? `✅ Mensaje de prueba enviado (${data.chatCount || chatIds.length} chat(s)).`
         : `✅ Sincronizados ${activeShifts.length} turnos de ${workerName} en la nube (${chatIds.length} chat(s) y ${payload.rules.length} reglas).`;
     }
   } catch (err) {
@@ -1541,6 +1568,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (sessionStorage.getItem("turnos_unlocked") === "1") {
     showAppView();
+    if (config.apiSecret) {
+      pullConfigFromCloud(config.apiSecret, config.workerUrl, true);
+    }
   } else {
     showLockView("");
   }
@@ -1634,6 +1664,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const daysBefore = Math.max(1, Number(document.getElementById("ruleDaysBefore")?.value || 1));
     const fixedTime = document.getElementById("ruleFixedTime")?.value || "14:00";
     const minutesBefore = Number(document.getElementById("ruleMinutes")?.value || 30);
+    const targetChats = document.getElementById("ruleTargetChats")?.value || "both";
     const repeat = document.getElementById("ruleRepeat")?.value || "all_matching";
     const template = (document.getElementById("ruleTemplate")?.value || "").trim() || VISUAL_PRESETS[0].template;
 
@@ -1646,6 +1677,7 @@ document.addEventListener("DOMContentLoaded", () => {
           daysBefore: type === "days_before" ? daysBefore : (type === "day_before" ? 1 : 0),
           fixedTime,
           minutesBefore,
+          targetChats,
           repeat,
           template
         };
@@ -1659,6 +1691,7 @@ document.addEventListener("DOMContentLoaded", () => {
         daysBefore: type === "days_before" ? daysBefore : (type === "day_before" ? 1 : 0),
         fixedTime,
         minutesBefore,
+        targetChats,
         repeat,
         template
       });
