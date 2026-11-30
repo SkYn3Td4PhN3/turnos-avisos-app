@@ -1,4 +1,4 @@
-/* v1.2.3 - Cross-Platform PWA UI + Editable Rules + Rich Telegram Templates */
+/* v1.2.9 - Cross-Platform PWA UI + Editable Rules + Rich Telegram Templates */
 :root {
   --bg: #0f172a;
   --surface: #1e293b;
@@ -147,6 +147,25 @@ body {
   font-family: inherit;
 }
 
+.worker-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.worker-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .cal-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -264,7 +283,7 @@ tr.is-next {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 8px 0 12px;
+  margin: 4px 0 6px;
 }
 
 .preview-box {
@@ -285,6 +304,20 @@ tr.is-next {
   line-height: 1.45;
   white-space: pre-line;
   max-width: 100%;
+}
+.tg-bubble code {
+  background: rgba(15, 23, 42, 0.45);
+  color: #e0f2fe;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.tg-style-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background: #1e293b;
+  border: 1px solid #475569;
+}
+.tg-style-card {
+  background: linear-gradient(135deg, #0369a1, #1d4ed8);
+  border: 1px solid #38bdf8;
 }
 
 .upload-zone {
