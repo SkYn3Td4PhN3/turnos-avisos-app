@@ -1,4 +1,4 @@
-// Cloudflare Worker - Turnos & Avisos Bot (Multi-Dispositivo + Hasta 2 Chat IDs + Cron 5 min)
+// Cloudflare Worker - Turnos & Avisos Bot (Multi-Dispositivo + Destino por Regla + Cron 5 min)
 
 const MADRID_TZ = "Europe/Madrid";
 
@@ -66,7 +66,9 @@ function escapeHtml(text) {
 }
 
 function formatToTelegramHtml(rawText) {
-  const withBold = String(rawText || "").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\*([^*]+)\*/g, "<b>$1</b>");
+  const withBold = String(rawText || "")
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/\*([^*]+)\*/g, "<b>$1</b>");
   const lines = withBold.split(/\r?\n/);
   return lines.map(line => {
     const cleanedLine = line.replace(/[ \t]+/g, " ").trim();
@@ -128,17 +130,29 @@ async function sendTelegramMessage(botToken, chatId, htmlText) {
   }
 }
 
-function getTargetChatIds(cfg) {
-  const list = [];
-  if (Array.isArray(cfg?.chatIds)) {
-    for (const id of cfg.chatIds) {
-      const clean = String(id || "").trim();
-      if (clean && !list.includes(clean)) list.push(clean);
-    }
+function getAllConfiguredChatIds(cfg) {
+  const chat1 = String(cfg?.chatId || (Array.isArray(cfg?.chatIds) ? cfg.chatIds[0] : "") || "").trim();
+  const chat2 = String(cfg?.chatId2 || (Array.isArray(cfg?.chatIds) ? cfg.chatIds[1] : "") || "").trim();
+  return { chat1, chat2 };
+}
+
+function getChatIdsForTarget(cfg, targetChats = "both") {
+  const { chat1, chat2 } = getAllConfiguredChatIds(cfg);
+  const selected = [];
+  const mode = targetChats || "both";
+
+  if (mode === "chat1") {
+    if (chat1) selected.push(chat1);
+    else if (chat2) selected.push(chat2);
+  } else if (mode === "chat2") {
+    if (chat2) selected.push(chat2);
+    else if (chat1) selected.push(chat1);
+  } else {
+    if (chat1) selected.push(chat1);
+    if (chat2 && !selected.includes(chat2)) selected.push(chat2);
   }
-  const primary = String(cfg?.chatId || "").trim();
-  if (primary && !list.includes(primary)) list.unshift(primary);
-  return list;
+
+  return selected;
 }
 
 async function processScheduledReminders(env) {
@@ -148,15 +162,17 @@ async function processScheduledReminders(env) {
   if (!rawCfg) return;
 
   const cfg = JSON.parse(rawCfg);
-  const chatIds = getTargetChatIds(cfg);
   const rules = Array.isArray(cfg.rules) ? cfg.rules.filter(r => r.enabled) : [];
   const shifts = Array.isArray(cfg.shifts) ? cfg.shifts : [];
 
-  if (chatIds.length === 0 || rules.length === 0 || shifts.length === 0) return;
+  if (rules.length === 0 || shifts.length === 0) return;
 
   const now = getMadridParts(new Date());
 
   for (const rule of rules) {
+    const ruleChatIds = getChatIdsForTarget(cfg, rule.targetChats || "both");
+    if (ruleChatIds.length === 0) continue;
+
     for (const shift of shifts) {
       if (!shift.fecha || !shift.hora_inicio) continue;
 
@@ -206,7 +222,7 @@ async function processScheduledReminders(env) {
 
       const msgHtml = buildMessageText(rule.template, shift, cuandoLabel, includeDateDetail);
 
-      for (const chatId of chatIds) {
+      for (const chatId of ruleChatIds) {
         const dedupKey = `sent:${chatId}:${rule.id}:${shift.id}:${triggerDateIso}`;
         const alreadySent = await env.TURNOS_KV.get(dedupKey);
         if (alreadySent) continue;
@@ -237,7 +253,7 @@ export default {
       return jsonResponse({
         ok: true,
         service: "turnos-telegram-bot",
-        version: "1.2.6",
+        version: "1.2.7",
         madridNow: getMadridParts(new Date())
       });
     }
@@ -268,8 +284,10 @@ export default {
       }
 
       const payload = await request.json();
-      const chatIds = getTargetChatIds(payload);
-      if (chatIds.length === 0) {
+      const { chat1, chat2 } = getAllConfiguredChatIds(payload);
+      const allChats = [chat1, chat2].filter(Boolean);
+
+      if (allChats.length === 0) {
         return jsonResponse({ error: "Falta chatId en la petición" }, 400);
       }
 
@@ -297,15 +315,21 @@ export default {
         const preview = buildMessageText(firstRuleTpl, sampleShift, sampleCuando, sampleIncludeDetail);
         const testMsg = `✅ <b>Prueba Turnos &amp; Avisos Bot</b>\n\n${preview}`;
 
-        for (const cid of chatIds) {
+        const testTargets = getChatIdsForTarget(
+          { chatId: chat1, chatId2: chat2, chatIds: allChats },
+          firstRule?.targetChats || "both"
+        );
+
+        for (const cid of testTargets) {
           await sendTelegramMessage(env.TELEGRAM_BOT_TOKEN, cid, testMsg);
         }
-        return jsonResponse({ ok: true, sentTest: true, chatCount: chatIds.length });
+        return jsonResponse({ ok: true, sentTest: true, chatCount: testTargets.length });
       }
 
       const toStore = {
-        chatId: chatIds[0],
-        chatIds,
+        chatId: chat1 || chat2,
+        chatId2: chat2 || "",
+        chatIds: allChats,
         workerName: payload.workerName || "ADYNA",
         googleClientId: payload.googleClientId || "",
         timezone: payload.timezone || MADRID_TZ,
@@ -320,7 +344,7 @@ export default {
         ok: true,
         storedShifts: toStore.shifts.length,
         storedRules: toStore.rules.length,
-        chatCount: chatIds.length,
+        chatCount: allChats.length,
         updatedAt: toStore.updatedAt
       });
     }
