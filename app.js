@@ -1,9 +1,10 @@
-// v1.2.7 - Turnos & Avisos Bot PWA Controller
-const APP_VERSION = "v1.2.7";
+// v1.2.8 - Turnos & Avisos Bot PWA Controller
+const APP_VERSION = "v1.2.8";
 
 const STORAGE_KEYS = {
   SHIFTS: "turnos_pwa_shifts_v1",
   SELECTED: "turnos_pwa_selected_v1",
+  HIGHLIGHTED: "turnos_pwa_highlighted_v1",
   RULES: "turnos_pwa_rules_v1",
   CONFIG: "turnos_pwa_config_v1",
   PIN_HASH: "turnos_pwa_pin_hash_v1",
@@ -32,9 +33,12 @@ const DEFAULT_RULES = [
     id: "rule-1",
     enabled: true,
     type: "days_before",
+    exactDate: "",
     daysBefore: 1,
     fixedTime: "14:00",
     minutesBefore: 0,
+    shiftFilter: "all",
+    highlightedShiftIds: [],
     targetChats: "both",
     repeat: "all_matching",
     template: "🗓️ <b>Recordatorio de turno</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}"
@@ -43,9 +47,12 @@ const DEFAULT_RULES = [
     id: "rule-2",
     enabled: true,
     type: "days_before",
+    exactDate: "",
     daysBefore: 1,
     fixedTime: "20:00",
     minutesBefore: 0,
+    shiftFilter: "all",
+    highlightedShiftIds: [],
     targetChats: "both",
     repeat: "all_matching",
     template: "📌 <b>AVISO DE TURNO</b>\n<b>{cuando}</b> {fecha_detalle}\n🕒 <b>{inicio} a {fin}</b> · <b>{turno}</b>"
@@ -54,9 +61,12 @@ const DEFAULT_RULES = [
     id: "rule-3",
     enabled: true,
     type: "minutes_before",
+    exactDate: "",
     daysBefore: 0,
     fixedTime: "",
     minutesBefore: 30,
+    shiftFilter: "all",
+    highlightedShiftIds: [],
     targetChats: "both",
     repeat: "all_matching",
     template: "⚡ <b>¡Turno en marcha!</b>\n{cuando} toca <b>{turno}</b> de <b>{inicio}</b> a <b>{fin}</b> ({trabajadora})."
@@ -65,6 +75,7 @@ const DEFAULT_RULES = [
 
 let shifts = [];
 let selectedIds = new Set();
+let highlightedIds = new Set();
 let rules = [];
 let editingRuleId = null;
 let showPastShifts = true;
@@ -143,6 +154,9 @@ function showAppView() {
 function normalizeRuleItem(r) {
   return {
     ...r,
+    exactDate: r?.exactDate || "",
+    shiftFilter: r?.shiftFilter || "all",
+    highlightedShiftIds: Array.isArray(r?.highlightedShiftIds) ? r.highlightedShiftIds : [],
     targetChats: r?.targetChats || "both"
   };
 }
@@ -160,6 +174,9 @@ function applyCloudConfig(cloudCfg) {
     config.telegramChatId2 = String(cloudCfg.chatId2 || "");
   } else if (Array.isArray(cloudCfg.chatIds) && cloudCfg.chatIds[1]) {
     config.telegramChatId2 = String(cloudCfg.chatIds[1]);
+  }
+  if (Array.isArray(cloudCfg.highlightedShiftIds)) {
+    highlightedIds = new Set(cloudCfg.highlightedShiftIds);
   }
   if (cloudCfg.googleClientId) {
     config.googleClientId = String(cloudCfg.googleClientId);
@@ -305,6 +322,9 @@ function loadState() {
     selectedIds = new Set(shifts.map(s => s.id));
   }
 
+  const parsedHighlighted = safeJsonParse(localStorage.getItem(STORAGE_KEYS.HIGHLIGHTED), []);
+  highlightedIds = new Set(Array.isArray(parsedHighlighted) ? parsedHighlighted : []);
+
   const parsedRules = safeJsonParse(localStorage.getItem(STORAGE_KEYS.RULES), null);
   rules = Array.isArray(parsedRules) && parsedRules.length > 0
     ? parsedRules.map(normalizeRuleItem)
@@ -323,6 +343,7 @@ function loadState() {
 function saveState() {
   localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(shifts));
   localStorage.setItem(STORAGE_KEYS.SELECTED, JSON.stringify(Array.from(selectedIds)));
+  localStorage.setItem(STORAGE_KEYS.HIGHLIGHTED, JSON.stringify(Array.from(highlightedIds)));
   localStorage.setItem(STORAGE_KEYS.RULES, JSON.stringify(rules));
   localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(config));
   localStorage.setItem(STORAGE_KEYS.SHOW_PAST, showPastShifts ? "1" : "0");
@@ -1071,7 +1092,7 @@ function renderShiftsTable() {
       <td>${s.fecha_es || formatEsDate(s.fecha)}${nextBadge}</td>
       <td>${s.dia_semana || "-"}</td>
       <td><strong>${s.trabajadora}</strong></td>
-      <td>${s.turno}</td>
+      <td>${String(s.turno || "").toUpperCase()}</td>
       <td>${s.hora_inicio || "-"} - ${s.hora_fin || "-"}</td>
       <td>${s.ciclo || "-"}</td>
       <td>${s.observaciones || "-"}</td>
@@ -1090,6 +1111,9 @@ function renderShiftsTable() {
 }
 
 function formatRuleShortBadge(r) {
+  if (r.type === "exact_datetime") {
+    return `${formatEsDate(r.exactDate)} ${r.fixedTime}h`;
+  }
   if (r.type === "days_before") {
     const d = Math.max(1, Number(r.daysBefore || 1));
     return d === 1 ? `1 día ant. ${r.fixedTime}h` : `${d} días ant. ${r.fixedTime}h`;
@@ -1097,6 +1121,24 @@ function formatRuleShortBadge(r) {
   if (r.type === "day_before") return `Día ant. ${r.fixedTime}h`;
   if (r.type === "minutes_before") return `-${r.minutesBefore} min`;
   return `Mismo día ${r.fixedTime}h`;
+}
+
+function populateHighlightedSelect(selectedShiftIds = []) {
+  const sel = document.getElementById("ruleHighlightedShifts");
+  if (!sel) return;
+  const workerEl = document.getElementById("workerSelect");
+  const workerName = String(workerEl ? workerEl.value : "ADYNA").toUpperCase();
+  const list = shifts.filter(s => String(s.trabajadora || "").toUpperCase() === workerName);
+  const chosenSet = new Set(selectedShiftIds.length > 0 ? selectedShiftIds : Array.from(highlightedIds));
+
+  sel.innerHTML = "";
+  list.forEach(s => {
+    const opt = document.createElement("option");
+    opt.value = s.id;
+    opt.textContent = `${s.fecha_es || formatEsDate(s.fecha)} · ${String(s.turno || "").toUpperCase()} (${s.hora_inicio}-${s.hora_fin})`;
+    opt.selected = chosenSet.has(s.id);
+    sel.appendChild(opt);
+  });
 }
 
 function renderActiveReminderShiftsTable() {
@@ -1115,7 +1157,7 @@ function renderActiveReminderShiftsTable() {
 
   tbody.innerHTML = "";
   if (rowsToShow.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5">No hay turnos para ${workerName}. Pulsa "Mostrar pasados" si todos han finalizado.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6">No hay turnos para ${workerName}. Pulsa "Mostrar pasados" si todos han finalizado.</td></tr>`;
     return;
   }
 
@@ -1127,18 +1169,26 @@ function renderActiveReminderShiftsTable() {
     const tr = document.createElement("tr");
     const isPastRow = pastIds.has(s.id);
     const isNextRow = s.id === nextId;
+    const isStarred = highlightedIds.has(s.id);
     if (isPastRow) tr.classList.add("is-past");
     if (isNextRow) tr.classList.add("is-next");
 
     const nextBadge = isNextRow ? `<span class="next-pill">Toca ahora</span>` : "";
 
     tr.innerHTML = `
+      <td><input type="checkbox" class="star-chk" data-id="${s.id}" ${isStarred ? "checked" : ""} title="Destacar turno" /></td>
       <td>${s.fecha_es || formatEsDate(s.fecha)}${nextBadge}</td>
       <td>${s.dia_semana || "-"}</td>
-      <td>${s.turno}</td>
+      <td>${String(s.turno || "").toUpperCase()}</td>
       <td>${s.hora_inicio || "-"} - ${s.hora_fin || "-"}</td>
       <td>${isPastRow ? "Turno ya pasado" : ruleSummary}</td>
     `;
+    tr.querySelector(".star-chk").addEventListener("change", e => {
+      if (e.target.checked) highlightedIds.add(s.id);
+      else highlightedIds.delete(s.id);
+      saveState();
+      populateHighlightedSelect();
+    });
     tbody.appendChild(tr);
   });
 }
@@ -1153,26 +1203,32 @@ function updateSelectedBadge() {
 
 function updateRuleFieldsVisibility() {
   const typeEl = document.getElementById("ruleType");
-  const rType = typeEl ? typeEl.value : "days_before";
-  const isMins = rType === "minutes_before";
-  const isDays = rType === "days_before";
+  const filterEl = document.getElementById("ruleShiftFilter");
+  const rType = typeEl ? typeEl.value : "exact_datetime";
+  const rFilter = filterEl ? filterEl.value : "all";
 
+  const exactDateField = document.getElementById("ruleExactDateField");
   const minsField = document.getElementById("ruleMinsField");
   const timeField = document.getElementById("ruleTimeField");
   const daysField = document.getElementById("ruleDaysField");
+  const highlightBox = document.getElementById("ruleHighlightBox");
 
-  if (minsField) minsField.classList.toggle("hidden", !isMins);
-  if (timeField) timeField.classList.toggle("hidden", isMins);
-  if (daysField) daysField.classList.toggle("hidden", !isDays);
+  if (exactDateField) exactDateField.classList.toggle("hidden", rType !== "exact_datetime");
+  if (daysField) daysField.classList.toggle("hidden", rType !== "days_before");
+  if (minsField) minsField.classList.toggle("hidden", rType !== "minutes_before");
+  if (timeField) timeField.classList.toggle("hidden", rType === "minutes_before");
+  if (highlightBox) highlightBox.classList.toggle("hidden", rFilter !== "highlighted");
 }
 
 function setRuleFormMode(ruleObj = null) {
   const titleEl = document.querySelector(".add-rule-box h3");
   const addBtn = document.getElementById("btnAddRule");
   const typeEl = document.getElementById("ruleType");
+  const exactDateEl = document.getElementById("ruleExactDate");
   const daysEl = document.getElementById("ruleDaysBefore");
   const timeEl = document.getElementById("ruleFixedTime");
   const minsEl = document.getElementById("ruleMinutes");
+  const filterEl = document.getElementById("ruleShiftFilter");
   const targetEl = document.getElementById("ruleTargetChats");
   const repeatEl = document.getElementById("ruleRepeat");
   const tplEl = document.getElementById("ruleTemplate");
@@ -1181,19 +1237,24 @@ function setRuleFormMode(ruleObj = null) {
     editingRuleId = ruleObj.id;
     if (titleEl) titleEl.textContent = "Editando regla de aviso";
     if (addBtn) addBtn.textContent = "Guardar cambios de regla";
-    const resolvedType = ruleObj.type === "day_before" ? "days_before" : (ruleObj.type || "days_before");
+    const resolvedType = ruleObj.type === "day_before" ? "days_before" : (ruleObj.type || "exact_datetime");
     if (typeEl) typeEl.value = resolvedType;
+    if (exactDateEl) exactDateEl.value = ruleObj.exactDate || "2026-12-01";
     if (daysEl) daysEl.value = String(Math.max(1, Number(ruleObj.daysBefore || 1)));
     if (timeEl) timeEl.value = ruleObj.fixedTime || "14:00";
     if (minsEl) minsEl.value = String(ruleObj.minutesBefore || 30);
+    if (filterEl) filterEl.value = ruleObj.shiftFilter || "all";
     if (targetEl) targetEl.value = ruleObj.targetChats || "both";
     if (repeatEl) repeatEl.value = ruleObj.repeat || "all_matching";
     if (tplEl) tplEl.value = ruleObj.template || "";
+    populateHighlightedSelect(ruleObj.highlightedShiftIds || []);
   } else {
     editingRuleId = null;
     if (titleEl) titleEl.textContent = "Añadir o editar regla de aviso";
     if (addBtn) addBtn.textContent = "+ Añadir regla";
     if (targetEl) targetEl.value = "both";
+    if (filterEl) filterEl.value = "all";
+    populateHighlightedSelect([]);
   }
 
   updateRuleFieldsVisibility();
@@ -1233,10 +1294,34 @@ function ensureVisualPresetsBar() {
   tplEl.parentElement.insertBefore(bar, tplEl);
 }
 
-function formatTargetLabel(targetChats) {
-  if (targetChats === "chat1") return "Solo Chat 1";
-  if (targetChats === "chat2") return "Solo Chat 2";
-  return "Ambos Telegrams";
+function formatTargetDetail(targetChats) {
+  const c1 = String(config.telegramChatId || "").trim();
+  const c2 = String(config.telegramChatId2 || "").trim();
+  const mode = targetChats || "both";
+
+  if (mode === "chat1") {
+    return c1 ? `Chat 1 (${c1})` : "Chat 1 (sin configurar)";
+  }
+  if (mode === "chat2") {
+    return c2 ? `Chat 2 (${c2})` : "Chat 2 (sin configurar)";
+  }
+  if (c1 && c2) return `Chat 1 (${c1}) y Chat 2 (${c2})`;
+  if (c1) return `Chat 1 (${c1})`;
+  if (c2) return `Chat 2 (${c2})`;
+  return "Sin Chat ID configurado";
+}
+
+function formatShiftFilterDetail(r) {
+  const mode = r?.shiftFilter || "all";
+  if (mode === "morning") return "Solo turnos de MAÑANA";
+  if (mode === "afternoon") return "Solo turnos de TARDE";
+  if (mode === "highlighted") {
+    const count = (Array.isArray(r?.highlightedShiftIds) && r.highlightedShiftIds.length > 0)
+      ? r.highlightedShiftIds.length
+      : highlightedIds.size;
+    return `Solo turnos destacados (${count})`;
+  }
+  return "Todos los turnos seleccionados";
 }
 
 function renderRules() {
@@ -1246,10 +1331,12 @@ function renderRules() {
   list.innerHTML = "";
   rules.forEach((r, idx) => {
     let timingLabel = "";
-    if (r.type === "days_before") {
+    if (r.type === "exact_datetime") {
+      timingLabel = `Fecha ${formatEsDate(r.exactDate)} a las ${r.fixedTime}h`;
+    } else if (r.type === "days_before") {
       const d = Math.max(1, Number(r.daysBefore || 1));
       timingLabel = d === 1
-        ? `1 día antes (día anterior) a las ${r.fixedTime}h`
+        ? `1 día antes a las ${r.fixedTime}h`
         : `${d} días antes a las ${r.fixedTime}h`;
     } else if (r.type === "day_before") {
       timingLabel = `Día anterior a las ${r.fixedTime}h`;
@@ -1258,14 +1345,16 @@ function renderRules() {
     } else {
       timingLabel = `Mismo día a las ${r.fixedTime}h`;
     }
-    const repeatLabel = r.repeat === "all_matching" ? "Se repite en cada turno seleccionado" : "Solo una vez";
-    const destLabel = formatTargetLabel(r.targetChats || "both");
+
+    const destDetail = formatTargetDetail(r.targetChats || "both");
+    const filterDetail = formatShiftFilterDetail(r);
 
     const card = document.createElement("div");
     card.className = "rule-card";
     card.innerHTML = `
       <div class="rule-info">
-        <strong>${timingLabel} · <span style="color:var(--primary)">${destLabel}</span> · <span style="color:var(--muted)">${repeatLabel}</span></strong>
+        <strong>${timingLabel} · <span style="color:var(--primary)">${destDetail}</span></strong>
+        <span style="color:#cbd5e1;font-weight:600;">Turnos: ${filterDetail}</span>
         <span>${String(r.template || "").replace(/<\/?b>/g, "").replace(/\*/g, "")}</span>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1304,10 +1393,10 @@ function formatPreviewMessage(tpl, cuando, includeDateDetail, workerName) {
   return String(tpl || "")
     .replaceAll("{cuando}", cuando)
     .replaceAll("{fecha_detalle}", fechaDetalle)
-    .replaceAll("{turno}", "tarde")
+    .replaceAll("{turno}", "TARDE")
     .replaceAll("{inicio}", "14:30")
     .replaceAll("{fin}", "22:30")
-    .replaceAll("{trabajadora}", workerName)
+    .replaceAll("{trabajadora}", String(workerName || "ADYNA").toUpperCase())
     .replaceAll("{fecha}", "30/11/2026")
     .replace(/[ \t]+/g, " ")
     .replace(/\n[ \t]+/g, "\n")
@@ -1323,14 +1412,17 @@ function updatePreview() {
   if (!previewEl) return;
 
   const tpl = (tplEl ? tplEl.value : "") || VISUAL_PRESETS[0].template;
-  const rType = typeEl ? typeEl.value : "days_before";
-  const workerName = workerEl ? workerEl.value : "ADYNA";
+  const rType = typeEl ? typeEl.value : "exact_datetime";
+  const workerName = String(workerEl ? workerEl.value : "ADYNA").toUpperCase();
 
   let cuando = "Mañana";
   let includeDateDetail = true;
-  if (rType === "minutes_before" || rType === "same_day") {
+  if (rType === "minutes_before") {
     cuando = "Hoy";
     includeDateDetail = false;
+  } else if (rType === "exact_datetime") {
+    cuando = "Hoy";
+    includeDateDetail = true;
   } else if (rType === "days_before") {
     const d = Math.max(1, Number(daysEl ? daysEl.value : 1));
     cuando = d === 1 ? "Mañana" : `En ${d} días`;
@@ -1346,6 +1438,7 @@ function updatePreview() {
 function renderAllViews() {
   renderCalendarsGrid();
   renderShiftsTable();
+  populateHighlightedSelect();
   renderRules();
   renderActiveReminderShiftsTable();
   updatePreview();
@@ -1516,6 +1609,7 @@ async function syncWithWorker(isTest = false) {
     chatId: config.telegramChatId,
     chatId2: config.telegramChatId2 || "",
     chatIds,
+    highlightedShiftIds: Array.from(highlightedIds),
     workerName,
     googleClientId: config.googleClientId,
     timezone: "Europe/Madrid",
@@ -1653,6 +1747,13 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  const ruleFilterEl = document.getElementById("ruleShiftFilter");
+  if (ruleFilterEl) {
+    ruleFilterEl.addEventListener("change", () => {
+      updateRuleFieldsVisibility();
+    });
+  }
+
   const ruleDaysEl = document.getElementById("ruleDaysBefore");
   if (ruleDaysEl) ruleDaysEl.addEventListener("input", updatePreview);
 
@@ -1660,26 +1761,44 @@ document.addEventListener("DOMContentLoaded", () => {
   if (ruleTplEl) ruleTplEl.addEventListener("input", updatePreview);
 
   bindClick("btnAddRule", () => {
-    const type = document.getElementById("ruleType")?.value || "days_before";
+    const type = document.getElementById("ruleType")?.value || "exact_datetime";
+    const exactDate = document.getElementById("ruleExactDate")?.value || "";
     const daysBefore = Math.max(1, Number(document.getElementById("ruleDaysBefore")?.value || 1));
     const fixedTime = document.getElementById("ruleFixedTime")?.value || "14:00";
     const minutesBefore = Number(document.getElementById("ruleMinutes")?.value || 30);
+    const shiftFilter = document.getElementById("ruleShiftFilter")?.value || "all";
     const targetChats = document.getElementById("ruleTargetChats")?.value || "both";
     const repeat = document.getElementById("ruleRepeat")?.value || "all_matching";
     const template = (document.getElementById("ruleTemplate")?.value || "").trim() || VISUAL_PRESETS[0].template;
+
+    const hlSelect = document.getElementById("ruleHighlightedShifts");
+    const chosenShiftIds = hlSelect
+      ? Array.from(hlSelect.selectedOptions).map(o => o.value)
+      : [];
+
+    if (chosenShiftIds.length > 0) {
+      chosenShiftIds.forEach(id => highlightedIds.add(id));
+    }
+
+    const updatedRuleData = {
+      type,
+      exactDate: type === "exact_datetime" ? exactDate : "",
+      daysBefore: type === "days_before" ? daysBefore : (type === "day_before" ? 1 : 0),
+      fixedTime,
+      minutesBefore,
+      shiftFilter,
+      highlightedShiftIds: chosenShiftIds,
+      targetChats,
+      repeat,
+      template
+    };
 
     if (editingRuleId) {
       const idx = rules.findIndex(item => item.id === editingRuleId);
       if (idx >= 0) {
         rules[idx] = {
           ...rules[idx],
-          type,
-          daysBefore: type === "days_before" ? daysBefore : (type === "day_before" ? 1 : 0),
-          fixedTime,
-          minutesBefore,
-          targetChats,
-          repeat,
-          template
+          ...updatedRuleData
         };
       }
       setRuleFormMode(null);
@@ -1687,13 +1806,7 @@ document.addEventListener("DOMContentLoaded", () => {
       rules.push({
         id: "rule-" + Date.now(),
         enabled: true,
-        type,
-        daysBefore: type === "days_before" ? daysBefore : (type === "day_before" ? 1 : 0),
-        fixedTime,
-        minutesBefore,
-        targetChats,
-        repeat,
-        template
+        ...updatedRuleData
       });
     }
 
