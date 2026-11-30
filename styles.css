@@ -1,4 +1,4 @@
-/* v1.2.9 - Cross-Platform PWA UI + Editable Rules + Rich Telegram Templates */
+/* v1.3.0 - Cross-Platform PWA UI + Editable Rules + Clean Telegram Preview */
 :root {
   --bg: #0f172a;
   --surface: #1e293b;
@@ -147,25 +147,6 @@ body {
   font-family: inherit;
 }
 
-.worker-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.worker-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 6px 12px;
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
 .cal-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -279,11 +260,11 @@ tr.is-next {
 }
 .add-rule-box h3 { margin: 0 0 10px; font-size: 0.95rem; }
 
-.preset-bar {
+.tool-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 4px 0 6px;
+  margin: 2px 0 4px;
 }
 
 .preview-box {
@@ -309,15 +290,6 @@ tr.is-next {
   background: rgba(15, 23, 42, 0.45);
   color: #e0f2fe;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-.tg-style-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  background: #1e293b;
-  border: 1px solid #475569;
-}
-.tg-style-card {
-  background: linear-gradient(135deg, #0369a1, #1d4ed8);
-  border: 1px solid #38bdf8;
 }
 
 .upload-zone {
