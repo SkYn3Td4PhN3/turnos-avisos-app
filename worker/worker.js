@@ -1,4 +1,4 @@
-// Cloudflare Worker - Turnos & Avisos Bot (Multi-Dispositivo + Fecha/Hora Exacta + Filtro Turnos + Cron 5 min)
+// v1.2.9 - Cloudflare Worker - Turnos & Avisos Bot (Multi-Trabajadora + HTML Telegram + Cron 5 min)
 
 const MADRID_TZ = "Europe/Madrid";
 
@@ -66,15 +66,21 @@ function escapeHtml(text) {
 }
 
 function formatToTelegramHtml(rawText) {
-  const withBold = String(rawText || "")
+  const allowedTags = ["b", "i", "u", "s", "code"];
+  let processed = String(rawText || "")
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
     .replace(/\*([^*]+)\*/g, "<b>$1</b>");
-  const lines = withBold.split(/\r?\n/);
+
+  const lines = processed.split(/\r?\n/);
   return lines.map(line => {
     const cleanedLine = line.replace(/[ \t]+/g, " ").trim();
-    const parts = cleanedLine.split(/(<\/?b>)/g);
+    const tagRegex = new RegExp(`(<\\/?(?:${allowedTags.join("|")})>)`, "gi");
+    const parts = cleanedLine.split(tagRegex);
     return parts.map(part => {
-      if (part === "<b>" || part === "</b>") return part;
+      const lower = part.toLowerCase();
+      if (allowedTags.some(t => lower === `<${t}>` || lower === `</${t}>`)) {
+        return lower;
+      }
       return escapeHtml(part);
     }).join("");
   }).join("\n").trim();
@@ -85,6 +91,7 @@ function buildMessageText(template, shift, cuandoLabel, includeDateDetail) {
   const diaLower = (shift.dia_semana || "").toLowerCase();
   const fechaDetalle = includeDateDetail ? `${diaLower} ${fechaEs}`.trim() : "";
   const turnoUpper = String(shift.turno || "").toUpperCase();
+  const trabajadoraUpper = String(shift.trabajadora || "").toUpperCase();
 
   const raw = template || "🗓️ <b>Recordatorio de turno</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}";
   const filled = raw
@@ -93,7 +100,7 @@ function buildMessageText(template, shift, cuandoLabel, includeDateDetail) {
     .replaceAll("{turno}", turnoUpper)
     .replaceAll("{inicio}", shift.hora_inicio || "")
     .replaceAll("{fin}", shift.hora_fin || "")
-    .replaceAll("{trabajadora}", String(shift.trabajadora || "").toUpperCase())
+    .replaceAll("{trabajadora}", trabajadoraUpper)
     .replaceAll("{fecha}", fechaEs);
 
   return formatToTelegramHtml(filled);
@@ -156,6 +163,18 @@ function getChatIdsForTarget(cfg, targetChats = "both") {
 }
 
 function shiftMatchesRuleFilter(rule, shift, cfg) {
+  const workers = Array.isArray(rule?.workers) && rule.workers.length > 0
+    ? rule.workers.map(w => String(w).toUpperCase())
+    : (Array.isArray(cfg?.selectedWorkers) && cfg.selectedWorkers.length > 0
+      ? cfg.selectedWorkers.map(w => String(w).toUpperCase())
+      : []);
+
+  if (workers.length > 0 && !workers.includes("ALL")) {
+    if (!workers.includes(String(shift?.trabajadora || "").toUpperCase())) {
+      return false;
+    }
+  }
+
   const filterMode = rule?.shiftFilter || "all";
   const turnoUpper = String(shift?.turno || "").toUpperCase();
   if (filterMode === "morning") return turnoUpper.includes("MAÑ");
@@ -291,7 +310,7 @@ export default {
       return jsonResponse({
         ok: true,
         service: "turnos-telegram-bot",
-        version: "1.2.8",
+        version: "1.2.9",
         madridNow: getMadridParts(new Date())
       });
     }
@@ -333,7 +352,7 @@ export default {
         const sampleShift = (Array.isArray(payload.shifts) && payload.shifts[0]) || {
           fecha_es: "30/11/2026",
           dia_semana: "Lunes",
-          turno: "Tarde",
+          turno: "TARDE",
           hora_inicio: "14:30",
           hora_fin: "22:30",
           trabajadora: payload.workerName || "ADYNA"
@@ -346,9 +365,12 @@ export default {
         if (firstRule?.type === "days_before") {
           const d = Math.max(1, Number(firstRule.daysBefore || 1));
           sampleCuando = d === 1 ? "Mañana" : `En ${d} días`;
-        } else if (firstRule?.type === "same_day" || firstRule?.type === "minutes_before" || firstRule?.type === "exact_datetime") {
+        } else if (firstRule?.type === "same_day" || firstRule?.type === "minutes_before") {
           sampleCuando = "Hoy";
-          sampleIncludeDetail = firstRule?.type === "exact_datetime";
+          sampleIncludeDetail = false;
+        } else if (firstRule?.type === "exact_datetime") {
+          sampleCuando = "Hoy";
+          sampleIncludeDetail = true;
         }
         const preview = buildMessageText(firstRuleTpl, sampleShift, sampleCuando, sampleIncludeDetail);
         const testMsg = `✅ <b>Prueba Turnos &amp; Avisos Bot</b>\n\n${preview}`;
@@ -368,6 +390,7 @@ export default {
         chatId: chat1 || chat2,
         chatId2: chat2 || "",
         chatIds: allChats,
+        selectedWorkers: Array.isArray(payload.selectedWorkers) ? payload.selectedWorkers : [payload.workerName || "ADYNA"],
         highlightedShiftIds: Array.isArray(payload.highlightedShiftIds) ? payload.highlightedShiftIds : [],
         workerName: payload.workerName || "ADYNA",
         googleClientId: payload.googleClientId || "",
