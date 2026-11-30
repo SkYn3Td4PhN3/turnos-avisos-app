@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Turnos &amp; Avisos Bot · v1.2.9</title>
+  <title>Turnos &amp; Avisos Bot · v1.3.0</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
@@ -17,7 +17,7 @@
   <div id="lockScreen" class="lock-overlay">
     <div class="lock-card">
       <div class="brand-badge" style="margin: 0 auto 12px;">🔒</div>
-      <h2>Turnos &amp; Avisos Bot <span class="ver-tag">v1.2.9</span></h2>
+      <h2>Turnos &amp; Avisos Bot <span class="ver-tag">v1.3.0</span></h2>
       <p>Introduce tu clave (<code>SYNC_SECRET</code>) para cargar tu configuración desde la nube y desbloquear la aplicación en cualquiera de tus dispositivos.</p>
       <div class="field" style="margin-top:14px; text-align:left;">
         <label for="unlockPassword">Clave de acceso (SYNC_SECRET)</label>
@@ -37,7 +37,7 @@
       <div class="brand">
         <div class="brand-badge">🗓️</div>
         <div>
-          <h1>Turnos &amp; Avisos Bot <span class="ver-tag">v1.2.9</span></h1>
+          <h1>Turnos &amp; Avisos Bot <span class="ver-tag">v1.3.0</span></h1>
           <p class="subtitle">Sincronización en nube · 5 Calendarios Google · Telegram</p>
         </div>
       </div>
@@ -58,20 +58,15 @@
       <section id="tab-calendars" class="tab-panel active">
         <div class="card">
           <div class="card-header">
-            <h2>Configuración de Calendarios y Trabajadora</h2>
-            <p>Genera y sincroniza tus 5 calendarios independientes de Google Calendar sin duplicados.</p>
+            <h2>Configuración de Calendarios y Eventos</h2>
+            <p>Genera y sincroniza tus 5 calendarios independientes de Google Calendar sin duplicados. Los avisos de Telegram se generan a partir de estos eventos.</p>
           </div>
 
           <div class="form-grid">
             <div class="field">
-              <label for="workerSelect">Trabajadora principal</label>
+              <label for="workerSelect">Perfil de calendario</label>
               <select id="workerSelect">
                 <option value="ADYNA" selected>ADYNA</option>
-                <option value="ALINA">ALINA</option>
-                <option value="CARMEN">CARMEN</option>
-                <option value="MARI">MARI</option>
-                <option value="SARA">SARA</option>
-                <option value="LOLA">LOLA</option>
               </select>
             </div>
             <div class="field">
@@ -93,7 +88,7 @@
 
           <div id="oauthBox" class="info-box hidden">
             <h3>Conexión Directa Bidireccional con Google Calendar</h3>
-            <p>Tu Client ID de Google se guarda en la nube junto con tus turnos para que no tengas que volver a pegarlo en otros dispositivos.</p>
+            <p>Tu Client ID de Google se guarda en la nube junto con tus eventos para que no tengas que volver a pegarlo en otros dispositivos.</p>
             <div class="form-grid">
               <div class="field">
                 <label for="googleClientId">Google OAuth Client ID</label>
@@ -129,8 +124,8 @@
 
         <div class="card">
           <div class="card-header">
-            <h3>Turnos incluidos en la exportación / sincronización</h3>
-            <p>Marca o desmarca los turnos exactos que quieres incluir.</p>
+            <h3>Eventos incluidos en los calendarios y avisos</h3>
+            <p>Marca o desmarca los eventos exactos que quieres incluir.</p>
           </div>
           <div class="table-actions">
             <button id="btnSelectAllShifts" class="btn btn-sm">Marcar todos</button>
@@ -144,7 +139,7 @@
                   <th><input type="checkbox" id="chkMaster" checked /></th>
                   <th>Fecha</th>
                   <th>Día</th>
-                  <th>Trabajadora</th>
+                  <th>Calendario</th>
                   <th>Turno</th>
                   <th>Horario</th>
                   <th>Ciclo</th>
@@ -160,13 +155,39 @@
       <section id="tab-telegram" class="tab-panel">
         <div class="card">
           <div class="card-header">
-            <h2>Reglas de Recordatorio Programado (Telegram Bot)</h2>
-            <p>Elige una o varias trabajadoras, selecciona fecha/hora exactas o días/minutos antes, destaca turnos concretos y define si el aviso va a <strong>Chat ID1 y Chat ID2</strong> o solo a uno. <code>{turno}</code> siempre se envía en MAYÚSCULAS.</p>
+            <h2>Sincronización con Cloudflare Worker (Multi-Dispositivo y Hasta 2 Chat IDs)</h2>
+            <p>Guarda la configuración en <code>TURNOS_KV</code> para que cualquier dispositivo (móvil o PC) la recupere al entrar con tu clave, y envía los avisos de los eventos a <strong>Chat ID1</strong> y/o <strong>Chat ID2</strong>.</p>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="workerUrl">URL del Cloudflare Worker</label>
+              <input id="workerUrl" type="url" value="https://turnos-telegram-bot.skyn3td4phn3.workers.dev" />
+            </div>
+            <div class="field">
+              <label for="apiSecret">Clave API (SYNC_SECRET)</label>
+              <input id="apiSecret" type="password" placeholder="Tu secreto configurado en Worker" />
+            </div>
+            <div class="field">
+              <label for="telegramChatId">Chat ID1 (principal)</label>
+              <input id="telegramChatId" type="text" placeholder="Ej: 123456789" />
+            </div>
+            <div class="field">
+              <label for="telegramChatId2">Chat ID2 (secundario - pruebas/copia)</label>
+              <input id="telegramChatId2" type="text" placeholder="Opcional durante pruebas" />
+            </div>
           </div>
 
-          <div class="field" style="margin-bottom:14px;">
-            <label>Trabajadora o trabajadoras activas para los avisos</label>
-            <div id="globalWorkersChecklist" class="worker-chips"></div>
+          <div class="action-bar">
+            <button id="btnSyncWorker" class="btn btn-primary">☁️ Guardar y Sincronizar con el Bot</button>
+            <button id="btnTestTelegram" class="btn btn-secondary">📲 Enviar mensaje de prueba ahora</button>
+          </div>
+          <p id="syncFeedback" class="small-note"></p>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Reglas de Recordatorio sobre Eventos de Calendario</h2>
+            <p>Telegram solo permite formato de texto (negrita, cursiva, subrayado, tachado, código, emojis y viñetas), sin colores ni tamaño de fuente. <code>{turno}</code> siempre se envía en MAYÚSCULAS.</p>
           </div>
 
           <div id="rulesList" class="rules-list"></div>
@@ -179,7 +200,7 @@
                 <select id="ruleType">
                   <option value="exact_datetime" selected>Fecha y hora exactas</option>
                   <option value="days_before">X días antes a hora fija (1, 2, 25, 30...)</option>
-                  <option value="minutes_before">Minutos antes del inicio del turno</option>
+                  <option value="minutes_before">Minutos antes del inicio del evento</option>
                 </select>
               </div>
               <div class="field" id="ruleExactDateField">
@@ -187,7 +208,7 @@
                 <input id="ruleExactDate" type="date" value="2026-12-01" />
               </div>
               <div class="field" id="ruleDaysField">
-                <label for="ruleDaysBefore">Días antes del turno (ej. 1, 2, 25, 30)</label>
+                <label for="ruleDaysBefore">Días antes del evento (ej. 1, 2, 25, 30)</label>
                 <input id="ruleDaysBefore" type="number" min="1" max="365" value="1" />
               </div>
               <div class="field" id="ruleTimeField">
@@ -199,16 +220,12 @@
                 <input id="ruleMinutes" type="number" min="5" max="720" step="5" value="30" />
               </div>
               <div class="field">
-                <label for="ruleWorkersSelect">Trabajadora o trabajadoras de esta regla</label>
-                <select id="ruleWorkersSelect" multiple size="4" style="min-height:92px;"></select>
-              </div>
-              <div class="field">
-                <label for="ruleShiftFilter">Turnos a los que aplica la regla</label>
+                <label for="ruleShiftFilter">Eventos a los que aplica la regla</label>
                 <select id="ruleShiftFilter">
-                  <option value="all" selected>Todos los turnos seleccionados</option>
-                  <option value="morning">Solo turnos de MAÑANA</option>
-                  <option value="afternoon">Solo turnos de TARDE</option>
-                  <option value="highlighted">Solo turnos destacados</option>
+                  <option value="all" selected>Todos los eventos seleccionados</option>
+                  <option value="morning">Solo eventos de MAÑANA</option>
+                  <option value="afternoon">Solo eventos de TARDE</option>
+                  <option value="highlighted">Solo eventos destacados</option>
                 </select>
               </div>
               <div class="field">
@@ -222,34 +239,43 @@
               <div class="field">
                 <label for="ruleRepeat">Repetición</label>
                 <select id="ruleRepeat">
-                  <option value="all_matching">Cada vez que haya turno seleccionado</option>
-                  <option value="once_next">Solo para el próximo turno</option>
+                  <option value="all_matching">Cada vez que haya evento seleccionado</option>
+                  <option value="once_next">Solo para el próximo evento</option>
                 </select>
               </div>
             </div>
 
             <div id="ruleHighlightBox" class="field hidden" style="margin-top:10px;">
-              <label for="ruleHighlightedShifts">Turnos destacados para esta regla (selecciona uno o varios)</label>
+              <label for="ruleHighlightedShifts">Eventos destacados para esta regla (selecciona uno o varios)</label>
               <select id="ruleHighlightedShifts" multiple size="5" style="min-height:110px;"></select>
             </div>
 
             <div class="field" style="margin-top:12px;">
-              <label>Variables disponibles (pulsa para insertar o copia)</label>
-              <div id="variablesBar" class="preset-bar"></div>
+              <label>Variables de los eventos (pulsa para insertar o copiar)</label>
+              <div id="variablesBar" class="tool-bar"></div>
             </div>
 
-            <div class="field" style="margin-top:8px;">
-              <label>Formato compatible con Telegram (negrita, cursiva, subrayado, tachado, código y viñetas)</label>
-              <div id="formatToolsBar" class="preset-bar"></div>
+            <div class="field" style="margin-top:10px;">
+              <label>Etiquetas de formato, viñetas y emojis compatibles con Telegram</label>
+              <div id="formatToolsBar" class="tool-bar"></div>
             </div>
 
-            <div class="field" style="margin-top:8px;">
+            <div class="field" style="margin-top:10px;">
+              <label>Plantillas rápidas (reemplazan el texto de la plantilla)</label>
+              <div id="presetsBar" class="tool-bar"></div>
+            </div>
+
+            <div class="field" style="margin-top:10px;">
               <label for="ruleTemplate">Plantilla del mensaje</label>
-              <textarea id="ruleTemplate" rows="4">🗓️ &lt;b&gt;Recordatorio de turno&lt;/b&gt;
-• &lt;b&gt;Trabajadora:&lt;/b&gt; {trabajadora}
+              <textarea id="ruleTemplate" rows="4">🗓️ &lt;b&gt;Aviso de calendario&lt;/b&gt;
 • &lt;b&gt;Cuándo:&lt;/b&gt; {cuando} {fecha_detalle}
 • &lt;b&gt;Turno:&lt;/b&gt; {turno}
 • &lt;b&gt;Horario:&lt;/b&gt; {inicio} - {fin}</textarea>
+            </div>
+
+            <div class="preview-box">
+              <div class="preview-label">Vista previa en Telegram:</div>
+              <div id="telegramPreviewMsg" class="tg-bubble"></div>
             </div>
 
             <div class="action-bar">
@@ -261,51 +287,8 @@
 
         <div class="card">
           <div class="card-header">
-            <h2>Sincronización con Cloudflare Worker (Multi-Dispositivo y Hasta 2 Chat IDs)</h2>
-            <p>Guarda la configuración en <code>TURNOS_KV</code> para que cualquier dispositivo (móvil o PC) la recupere al entrar con tu clave, y envía los avisos a 1 o 2 chats de Telegram.</p>
-          </div>
-          <div class="form-grid">
-            <div class="field">
-              <label for="workerUrl">URL del Cloudflare Worker</label>
-              <input id="workerUrl" type="url" value="https://turnos-telegram-bot.skyn3td4phn3.workers.dev" />
-            </div>
-            <div class="field">
-              <label for="apiSecret">Clave API (SYNC_SECRET)</label>
-              <input id="apiSecret" type="password" placeholder="Tu secreto configurado en Worker" />
-            </div>
-            <div class="field">
-              <label for="telegramChatId">Telegram Chat ID1 (principal)</label>
-              <input id="telegramChatId" type="text" placeholder="Ej: 123456789" />
-            </div>
-            <div class="field">
-              <label for="telegramChatId2">Telegram Chat ID2 (secundario - pruebas/copia)</label>
-              <input id="telegramChatId2" type="text" placeholder="Opcional durante pruebas" />
-            </div>
-          </div>
-
-          <div class="preview-box">
-            <div class="preview-label" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span>Vista previa en Telegram:</span>
-              <select id="previewStyleSelect" style="width:auto;padding:4px 8px;font-size:0.78rem;">
-                <option value="classic" selected>Burbuja Telegram estándar</option>
-                <option value="mono">Estilo bloque técnico (monoespaciado)</option>
-                <option value="card">Estilo ficha resaltada</option>
-              </select>
-            </div>
-            <div id="telegramPreviewMsg" class="tg-bubble"></div>
-          </div>
-
-          <div class="action-bar">
-            <button id="btnSyncWorker" class="btn btn-primary">☁️ Guardar y Sincronizar con el Bot</button>
-            <button id="btnTestTelegram" class="btn btn-secondary">📲 Enviar mensaje de prueba ahora</button>
-          </div>
-          <p id="syncFeedback" class="small-note"></p>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <h3>Turnos activos que van a recibir aviso</h3>
-            <p>Listado de turnos seleccionados para las trabajadoras elegidas que entrarán en los avisos programados según las reglas activas. Puedes marcar turnos como destacados para reglas filtradas.</p>
+            <h3>Eventos activos que van a recibir aviso</h3>
+            <p>Listado de eventos de calendario seleccionados que entrarán en los avisos programados según las reglas activas. Marca los eventos destacados para reglas filtradas.</p>
           </div>
           <div class="table-wrap">
             <table>
@@ -314,7 +297,6 @@
                   <th>Destacado</th>
                   <th>Fecha</th>
                   <th>Día</th>
-                  <th>Trabajadora</th>
                   <th>Turno</th>
                   <th>Horario</th>
                   <th>Próximos avisos según reglas activas</th>
