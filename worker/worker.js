@@ -1,6 +1,7 @@
-// v1.3.1 - Cloudflare Worker - Turnos & Avisos Bot (Multi-Trabajadora + HTML Telegram + Cron 5 min)
+// v1.3.3 - Cloudflare Worker - Turnos & Avisos Bot (ADYNA Focus + HTML Telegram + Cron 5 min)
 
 const MADRID_TZ = "Europe/Madrid";
+const TARGET_WORKER = "ADYNA";
 
 function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -91,16 +92,15 @@ function buildMessageText(template, shift, cuandoLabel, includeDateDetail) {
   const diaLower = (shift.dia_semana || "").toLowerCase();
   const fechaDetalle = includeDateDetail ? `${diaLower} ${fechaEs}`.trim() : "";
   const turnoUpper = String(shift.turno || "").toUpperCase();
-  const trabajadoraUpper = String(shift.trabajadora || "").toUpperCase();
 
-  const raw = template || "🗓️ <b>Recordatorio de turno</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}";
+  const raw = template || "🗓️ <b>Recordatorio de turno (ADYNA)</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}";
   const filled = raw
     .replaceAll("{cuando}", cuandoLabel)
     .replaceAll("{fecha_detalle}", fechaDetalle)
     .replaceAll("{turno}", turnoUpper)
     .replaceAll("{inicio}", shift.hora_inicio || "")
     .replaceAll("{fin}", shift.hora_fin || "")
-    .replaceAll("{trabajadora}", trabajadoraUpper)
+    .replaceAll("{trabajadora}", TARGET_WORKER)
     .replaceAll("{fecha}", fechaEs);
 
   return formatToTelegramHtml(filled);
@@ -163,18 +163,6 @@ function getChatIdsForTarget(cfg, targetChats = "both") {
 }
 
 function shiftMatchesRuleFilter(rule, shift, cfg) {
-  const workers = Array.isArray(rule?.workers) && rule.workers.length > 0
-    ? rule.workers.map(w => String(w).toUpperCase())
-    : (Array.isArray(cfg?.selectedWorkers) && cfg.selectedWorkers.length > 0
-      ? cfg.selectedWorkers.map(w => String(w).toUpperCase())
-      : []);
-
-  if (workers.length > 0 && !workers.includes("ALL")) {
-    if (!workers.includes(String(shift?.trabajadora || "").toUpperCase())) {
-      return false;
-    }
-  }
-
   const filterMode = rule?.shiftFilter || "all";
   const turnoUpper = String(shift?.turno || "").toUpperCase();
   if (filterMode === "morning") return turnoUpper.includes("MAÑ");
@@ -310,7 +298,7 @@ export default {
       return jsonResponse({
         ok: true,
         service: "turnos-telegram-bot",
-        version: "1.3.1",
+        version: "1.3.3",
         madridNow: getMadridParts(new Date())
       });
     }
@@ -355,11 +343,11 @@ export default {
           turno: "TARDE",
           hora_inicio: "14:30",
           hora_fin: "22:30",
-          trabajadora: payload.workerName || "ADYNA"
+          trabajadora: TARGET_WORKER
         };
         const firstRule = Array.isArray(payload.rules) ? payload.rules[0] : null;
         const firstRuleTpl = firstRule?.template ||
-          "🗓️ <b>Recordatorio de turno</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}";
+          "🗓️ <b>Recordatorio de turno (ADYNA)</b>\n• <b>Cuándo:</b> {cuando} {fecha_detalle}\n• <b>Turno:</b> {turno}\n• <b>Horario:</b> {inicio} - {fin}";
         let sampleCuando = "Mañana";
         let sampleIncludeDetail = true;
         if (firstRule?.type === "days_before") {
@@ -390,9 +378,8 @@ export default {
         chatId: chat1 || chat2,
         chatId2: chat2 || "",
         chatIds: allChats,
-        selectedWorkers: Array.isArray(payload.selectedWorkers) ? payload.selectedWorkers : [payload.workerName || "ADYNA"],
         highlightedShiftIds: Array.isArray(payload.highlightedShiftIds) ? payload.highlightedShiftIds : [],
-        workerName: payload.workerName || "ADYNA",
+        workerName: TARGET_WORKER,
         googleClientId: payload.googleClientId || "",
         timezone: payload.timezone || MADRID_TZ,
         rules: Array.isArray(payload.rules) ? payload.rules : [],
