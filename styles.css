@@ -1,4 +1,4 @@
-/* v1.3.1 - Cross-Platform PWA UI + Editable Rules + Rich Telegram Templates */
+/* v1.3.2 - Cross-Platform PWA UI + Direct Shift Editor & Swap Modal */
 :root {
   --bg: #0f172a;
   --surface: #1e293b;
@@ -159,25 +159,6 @@ body {
   font-family: inherit;
 }
 
-.worker-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.worker-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 6px 12px;
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
 .cal-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -330,6 +311,39 @@ tr.is-next {
 .tg-style-card {
   background: linear-gradient(135deg, #0369a1, #1d4ed8);
   border: 1px solid #38bdf8;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.78);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: 9500;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 600px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.55);
+}
+
+.modal-card h3 {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+}
+
+.swap-box {
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
 }
 
 .upload-zone {
