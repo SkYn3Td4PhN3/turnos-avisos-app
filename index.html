@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Turnos &amp; Avisos Bot · v1.3.2</title>
+  <title>Turnos &amp; Avisos Bot · v1.3.3</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
@@ -17,14 +17,14 @@
   <div id="lockScreen" class="lock-overlay">
     <div class="lock-card">
       <div class="brand-badge" style="margin: 0 auto 12px;">🔒</div>
-      <h2>Turnos &amp; Avisos Bot <span class="ver-tag">v1.3.2</span></h2>
-      <p>Introduce tu clave (<code>SYNC_SECRET</code>) para cargar tu configuración desde la nube y desbloquear la aplicación en cualquiera de tus dispositivos.</p>
+      <h2>Turnos &amp; Avisos Bot <span class="ver-tag">v1.3.3</span></h2>
+      <p>Introduce tu clave (<code>SYNC_SECRET</code>) para cargar los turnos y avisos de <strong>ADYNA</strong> desde la nube.</p>
       <div class="field" style="margin-top:14px; text-align:left;">
         <label for="unlockPassword">Clave de acceso (SYNC_SECRET)</label>
         <input id="unlockPassword" type="password" placeholder="Introduce tu clave..." autocomplete="current-password" />
       </div>
       <div class="field" style="margin-top:10px; text-align:left;">
-        <label for="unlockWorkerUrl">URL del Worker (opcional si ya está guardada)</label>
+        <label for="unlockWorkerUrl">URL del Worker</label>
         <input id="unlockWorkerUrl" type="url" value="https://turnos-telegram-bot.skyn3td4phn3.workers.dev" />
       </div>
       <button id="btnUnlock" class="btn btn-primary" style="width:100%; margin-top:14px;">Desbloquear y sincronizar nube</button>
@@ -37,8 +37,8 @@
       <div class="brand">
         <div class="brand-badge">🗓️</div>
         <div>
-          <h1>Turnos &amp; Avisos Bot <span class="ver-tag">v1.3.2</span></h1>
-          <p class="subtitle">Sincronización en nube · 5 Calendarios Google · Telegram</p>
+          <h1>Turnos &amp; Avisos Bot · ADYNA <span class="ver-tag">v1.3.3</span></h1>
+          <p class="subtitle">Turnos de ADYNA · 5 Calendarios · Avisos Telegram</p>
         </div>
       </div>
       <div class="status-group" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -49,7 +49,7 @@
     </header>
 
     <nav class="tabs" role="tablist">
-      <button class="tab-btn active" data-tab="tab-calendars">1. Google Calendar (5 Cal.)</button>
+      <button class="tab-btn active" data-tab="tab-calendars">1. Turnos y Calendarios</button>
       <button class="tab-btn" data-tab="tab-telegram">2. Avisos Telegram</button>
       <button class="tab-btn" data-tab="tab-import">3. Actualizar Cuadrante</button>
     </nav>
@@ -58,13 +58,13 @@
       <section id="tab-calendars" class="tab-panel active">
         <div class="card">
           <div class="card-header">
-            <h2>Configuración de Calendarios y Trabajadora</h2>
-            <p>Genera y sincroniza tus 5 calendarios independientes de Google Calendar sin duplicados. Los avisos de Telegram se generan sobre los eventos de estos calendarios.</p>
+            <h2>Calendarios y Turnos de ADYNA</h2>
+            <p>Gestiona los turnos de <strong>ADYNA</strong>, edítalos o haz cambios con compañera directamente, y genera o sincroniza sus 5 calendarios sin duplicados.</p>
           </div>
 
           <div class="form-grid">
             <div class="field">
-              <label for="workerSelect">Trabajadora principal</label>
+              <label for="workerSelect">Perfil activo</label>
               <select id="workerSelect">
                 <option value="ADYNA" selected>ADYNA</option>
               </select>
@@ -88,7 +88,7 @@
 
           <div id="oauthBox" class="info-box hidden">
             <h3>Conexión Directa Bidireccional con Google Calendar</h3>
-            <p>Tu Client ID de Google se guarda en la nube junto con tus turnos para que no tengas que volver a pegarlo en otros dispositivos.</p>
+            <p>Tu Client ID de Google se guarda en la nube junto con los turnos de ADYNA para no tener que volver a pegarlo en otros dispositivos.</p>
             <div class="form-grid">
               <div class="field">
                 <label for="googleClientId">Google OAuth Client ID</label>
@@ -124,13 +124,13 @@
 
         <div class="card">
           <div class="card-header">
-            <h3>Turnos incluidos en la exportación / sincronización</h3>
-            <p>Marca o desmarca turnos, o pulsa <strong>Editar / Cambio</strong> en cualquier fila para modificarlo o hacer un cambio con otra compañera sin importar archivos.</p>
+            <h3>Turnos de ADYNA</h3>
+            <p>Edita cualquier turno de <strong>ADYNA</strong> o haz un cambio con compañera pulsando <strong>Editar / Cambio</strong>. Cada cambio actualiza los avisos de Telegram al momento.</p>
           </div>
           <div class="table-actions">
             <button id="btnSelectAllShifts" class="btn btn-sm">Marcar todos</button>
             <button id="btnDeselectAllShifts" class="btn btn-sm">Desmarcar todos</button>
-            <button id="btnNewShift" class="btn btn-sm">+ Nuevo turno</button>
+            <button id="btnNewShift" class="btn btn-sm">+ Nuevo turno ADYNA</button>
             <span id="selectedCountBadge" class="badge">0 seleccionados</span>
           </div>
           <div class="table-wrap">
@@ -140,7 +140,6 @@
                   <th><input type="checkbox" id="chkMaster" checked /></th>
                   <th>Fecha</th>
                   <th>Día</th>
-                  <th>Trabajadora</th>
                   <th>Turno</th>
                   <th>Horario</th>
                   <th>Ciclo</th>
@@ -158,7 +157,7 @@
         <div class="card">
           <div class="card-header">
             <h2>Sincronización con Cloudflare Worker (Multi-Dispositivo y Hasta 2 Chat IDs)</h2>
-            <p>Guarda la configuración en <code>TURNOS_KV</code> para que cualquier dispositivo (móvil o PC) la recupere al entrar con tu clave, y envía los avisos a <strong>Chat ID1</strong> y/o <strong>Chat ID2</strong>.</p>
+            <p>Guarda los turnos y reglas de <strong>ADYNA</strong> en <code>TURNOS_KV</code> para que lleguen a Telegram y queden disponibles en el iPhone o en otro dispositivo.</p>
           </div>
           <div class="worker-sync-grid">
             <div class="field worker-url-field">
@@ -188,8 +187,8 @@
 
         <div class="card">
           <div class="card-header">
-            <h2>Reglas de Recordatorio Programado (Telegram Bot)</h2>
-            <p>Crea reglas por <strong>fecha y hora exactas</strong>, <strong>X días antes</strong> o <strong>minutos antes</strong>, filtra o destaca turnos y elige <strong>Chat ID1 y Chat ID2</strong> o solo uno. Telegram admite formato de texto (negrita, cursiva, subrayado, tachado, código, emojis y viñetas), sin colores ni tamaño de fuente. <code>{turno}</code> siempre se envía en MAYÚSCULAS.</p>
+            <h2>Reglas de Recordatorio para ADYNA (Telegram Bot)</h2>
+            <p>Crea reglas por <strong>fecha y hora exactas</strong>, <strong>X días antes</strong> o <strong>minutos antes</strong> sobre los turnos de <strong>ADYNA</strong>. <code>{turno}</code> siempre se envía en MAYÚSCULAS.</p>
           </div>
 
           <div id="rulesList" class="rules-list"></div>
@@ -222,9 +221,9 @@
                 <input id="ruleMinutes" type="number" min="5" max="720" step="5" value="30" />
               </div>
               <div class="field">
-                <label for="ruleShiftFilter">Turnos a los que aplica la regla</label>
+                <label for="ruleShiftFilter">Turnos de ADYNA a los que aplica</label>
                 <select id="ruleShiftFilter">
-                  <option value="all" selected>Todos los turnos seleccionados</option>
+                  <option value="all" selected>Todos los turnos seleccionados de ADYNA</option>
                   <option value="morning">Solo turnos de MAÑANA</option>
                   <option value="afternoon">Solo turnos de TARDE</option>
                   <option value="highlighted">Solo turnos destacados</option>
@@ -248,7 +247,7 @@
             </div>
 
             <div id="ruleHighlightBox" class="field hidden" style="margin-top:10px;">
-              <label for="ruleHighlightedShifts">Turnos destacados para esta regla (selecciona uno o varios)</label>
+              <label for="ruleHighlightedShifts">Turnos destacados de ADYNA para esta regla</label>
               <select id="ruleHighlightedShifts" multiple size="5" style="min-height:110px;"></select>
             </div>
 
@@ -269,7 +268,7 @@
 
             <div class="field" style="margin-top:10px;">
               <label for="ruleTemplate">Plantilla del mensaje</label>
-              <textarea id="ruleTemplate" rows="4">🗓️ &lt;b&gt;Recordatorio de turno&lt;/b&gt;
+              <textarea id="ruleTemplate" rows="4">🗓️ &lt;b&gt;Recordatorio de turno (ADYNA)&lt;/b&gt;
 • &lt;b&gt;Cuándo:&lt;/b&gt; {cuando} {fecha_detalle}
 • &lt;b&gt;Turno:&lt;/b&gt; {turno}
 • &lt;b&gt;Horario:&lt;/b&gt; {inicio} - {fin}</textarea>
@@ -296,8 +295,8 @@
 
         <div class="card">
           <div class="card-header">
-            <h3>Turnos activos que van a recibir aviso</h3>
-            <p>Listado de turnos seleccionados que entrarán en los avisos programados según las reglas activas.</p>
+            <h3>Turnos activos de ADYNA que van a recibir aviso</h3>
+            <p>Listado de turnos seleccionados de <strong>ADYNA</strong> que entrarán en los avisos programados según las reglas activas.</p>
           </div>
           <div class="table-wrap">
             <table>
@@ -306,7 +305,6 @@
                   <th>Destacado</th>
                   <th>Fecha</th>
                   <th>Día</th>
-                  <th>Trabajadora</th>
                   <th>Turno</th>
                   <th>Horario</th>
                   <th>Próximos avisos según reglas activas</th>
@@ -322,7 +320,7 @@
         <div class="card">
           <div class="card-header">
             <h2>Actualizar Cuadrante (Sin tocar código)</h2>
-            <p>Los cambios editados en la tabla se guardan al momento y se sincronizan con la nube sin importar archivos. También puedes cargar un CSV/JSON o proyectar ciclos si lo necesitas.</p>
+            <p>Los turnos de <strong>ADYNA</strong> editados en la aplicación se actualizan y sincronizan en la nube sin necesidad de importar archivos. También puedes cargar un CSV/JSON o proyectar ciclos si lo deseas.</p>
           </div>
 
           <div class="upload-zone">
@@ -363,18 +361,13 @@
 
   <div id="shiftModal" class="modal-backdrop hidden">
     <div class="modal-card">
-      <h3 id="shiftModalTitle">Editar turno o hacer cambio con compañera</h3>
-      <p class="small-note" style="margin-top:0;margin-bottom:12px;">Modifica fecha, turno, horario o selecciona otra compañera para asignar o intercambiar el turno y guardar directamente.</p>
+      <h3 id="shiftModalTitle">Editar turno de ADYNA o hacer cambio</h3>
+      <p class="small-note" style="margin-top:0;margin-bottom:12px;">Modifica fecha, turno, horario o selecciona un turno de cambio con compañera para actualizar los turnos de ADYNA y los avisos al momento.</p>
 
       <div class="form-grid">
         <div class="field">
           <label for="editShiftDate">Fecha</label>
           <input id="editShiftDate" type="date" />
-        </div>
-        <div class="field">
-          <label for="editShiftWorker">Trabajadora asignada</label>
-          <input id="editShiftWorker" type="text" list="knownWorkersList" placeholder="Nombre de compañera" />
-          <datalist id="knownWorkersList"></datalist>
         </div>
         <div class="field">
           <label for="editShiftTurno">Turno</label>
@@ -404,9 +397,9 @@
 
       <div id="swapPartnerBox" class="swap-box">
         <div class="field">
-          <label for="swapTargetShiftSelect">Intercambiar este turno con otro turno de compañera (opcional)</label>
+          <label for="swapTargetShiftSelect">Hacer cambio con otro turno del cuadrante (opcional)</label>
           <select id="swapTargetShiftSelect">
-            <option value="">-- Sin intercambio directo (solo editar este turno) --</option>
+            <option value="">-- Sin cambio con otro turno (solo editar este turno de ADYNA) --</option>
           </select>
         </div>
       </div>
@@ -414,7 +407,7 @@
       <div class="action-bar" style="justify-content:flex-end;">
         <button id="btnCancelShiftModal" type="button" class="btn btn-secondary">Cancelar</button>
         <button id="btnDeleteShiftModal" type="button" class="btn btn-danger">Eliminar turno</button>
-        <button id="btnSaveShiftModal" type="button" class="btn btn-primary">Guardar y actualizar</button>
+        <button id="btnSaveShiftModal" type="button" class="btn btn-primary">Guardar y actualizar avisos</button>
       </div>
     </div>
   </div>
