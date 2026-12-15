@@ -1,5 +1,5 @@
-// v1.3.3 - Turnos & Avisos Bot PWA Controller (AdyNa Focus + iPhone Friendly)
-const APP_VERSION = "v1.3.3";
+// v1.3.5 - Turnos & Avisos Bot PWA Controller (AdyNa Focus + Upcoming Swap Filter)
+const APP_VERSION = "v1.3.5";
 const TARGET_WORKER = "ADYNA";
 
 const STORAGE_KEYS = {
@@ -1067,6 +1067,14 @@ function openShiftModal(shiftObj = null) {
   const swapSel = document.getElementById("swapTargetShiftSelect");
   const delBtn = document.getElementById("btnDeleteShiftModal");
 
+  const nowInfo = getMadridNowIsoAndMinutes();
+  const upcomingAdyNa = getAdyNaShifts()
+    .filter(s => !isShiftPast(s, nowInfo))
+    .sort((a, b) =>
+      String(normalizeIsoDate(a.fecha) || "").localeCompare(String(normalizeIsoDate(b.fecha) || "")) ||
+      String(a.hora_inicio || "").localeCompare(String(b.hora_inicio || ""))
+    );
+
   if (shiftObj) {
     editingShiftId = shiftObj.id;
     if (titleEl) titleEl.textContent = `Editar turno de ADYNA (${shiftObj.fecha_es || formatEsDate(shiftObj.fecha)})`;
@@ -1079,9 +1087,9 @@ function openShiftModal(shiftObj = null) {
     if (delBtn) delBtn.classList.remove("hidden");
 
     if (swapSel) {
-      const candidates = getAdyNaShifts().filter(s => s.id !== shiftObj.id);
+      const candidates = upcomingAdyNa.filter(s => s.id !== shiftObj.id);
       swapSel.innerHTML = `<option value="">-- Sin cambio con otro turno (solo editar este turno de ADYNA) --</option>` +
-        candidates.map(o => `<option value="${o.id}">${o.fecha_es || formatEsDate(o.fecha)} · ${String(o.turno || "").toUpperCase()} (${o.hora_inicio}-${o.hora_fin})</option>`).join("");
+        candidates.map(o => `<option value="${o.id}">${o.fecha_es || formatEsDate(o.fecha)} (${o.dia_semana || ""}) · ${String(o.turno || "").toUpperCase()} (${o.hora_inicio}-${o.hora_fin})</option>`).join("");
     }
   } else {
     editingShiftId = null;
@@ -1157,7 +1165,7 @@ function saveShiftFromModal() {
             hora_inicio: curStart,
             hora_fin: curEnd,
             trabajadora: TARGET_WORKER,
-            observaciones: partnerShift.observaciones || `Cambio con ${partnerShift.fecha_es || formatEsDate(partnerShift.fecha)}`
+            observaciones: partnerShift.observaciones || `Cambio con ${partnerShift.fecha_es || formatEsDate(curDate)}`
           };
           selectedIds.add(shifts[idx].id);
           selectedIds.add(shifts[swapIdx].id);
