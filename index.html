@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Turnos &amp; Avisos Bot · v1.3.1</title>
+  <title>Turnos &amp; Avisos Bot · v1.3.2</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
@@ -17,7 +17,7 @@
   <div id="lockScreen" class="lock-overlay">
     <div class="lock-card">
       <div class="brand-badge" style="margin: 0 auto 12px;">🔒</div>
-      <h2>Turnos &amp; Avisos Bot <span class="ver-tag">v1.3.1</span></h2>
+      <h2>Turnos &amp; Avisos Bot <span class="ver-tag">v1.3.2</span></h2>
       <p>Introduce tu clave (<code>SYNC_SECRET</code>) para cargar tu configuración desde la nube y desbloquear la aplicación en cualquiera de tus dispositivos.</p>
       <div class="field" style="margin-top:14px; text-align:left;">
         <label for="unlockPassword">Clave de acceso (SYNC_SECRET)</label>
@@ -37,7 +37,7 @@
       <div class="brand">
         <div class="brand-badge">🗓️</div>
         <div>
-          <h1>Turnos &amp; Avisos Bot <span class="ver-tag">v1.3.1</span></h1>
+          <h1>Turnos &amp; Avisos Bot <span class="ver-tag">v1.3.2</span></h1>
           <p class="subtitle">Sincronización en nube · 5 Calendarios Google · Telegram</p>
         </div>
       </div>
@@ -125,11 +125,12 @@
         <div class="card">
           <div class="card-header">
             <h3>Turnos incluidos en la exportación / sincronización</h3>
-            <p>Marca o desmarca los turnos exactos que quieres incluir.</p>
+            <p>Marca o desmarca turnos, o pulsa <strong>Editar / Cambio</strong> en cualquier fila para modificarlo o hacer un cambio con otra compañera sin importar archivos.</p>
           </div>
           <div class="table-actions">
             <button id="btnSelectAllShifts" class="btn btn-sm">Marcar todos</button>
             <button id="btnDeselectAllShifts" class="btn btn-sm">Desmarcar todos</button>
+            <button id="btnNewShift" class="btn btn-sm">+ Nuevo turno</button>
             <span id="selectedCountBadge" class="badge">0 seleccionados</span>
           </div>
           <div class="table-wrap">
@@ -144,6 +145,7 @@
                   <th>Horario</th>
                   <th>Ciclo</th>
                   <th>Obs.</th>
+                  <th>Acción</th>
                 </tr>
               </thead>
               <tbody id="shiftsTbody"></tbody>
@@ -187,12 +189,7 @@
         <div class="card">
           <div class="card-header">
             <h2>Reglas de Recordatorio Programado (Telegram Bot)</h2>
-            <p>Elige trabajadora o trabajadoras, crea reglas por <strong>fecha y hora exactas</strong>, <strong>X días antes</strong> o <strong>minutos antes</strong>, filtra o destaca turnos y elige <strong>Chat ID1 y Chat ID2</strong> o solo uno. Telegram admite formato de texto (negrita, cursiva, subrayado, tachado, código, emojis y viñetas), sin colores ni tamaño de fuente. <code>{turno}</code> siempre se envía en MAYÚSCULAS.</p>
-          </div>
-
-          <div class="field" style="margin-bottom:14px;">
-            <label>Trabajadora o trabajadoras activas</label>
-            <div id="globalWorkersChecklist" class="worker-chips"></div>
+            <p>Crea reglas por <strong>fecha y hora exactas</strong>, <strong>X días antes</strong> o <strong>minutos antes</strong>, filtra o destaca turnos y elige <strong>Chat ID1 y Chat ID2</strong> o solo uno. Telegram admite formato de texto (negrita, cursiva, subrayado, tachado, código, emojis y viñetas), sin colores ni tamaño de fuente. <code>{turno}</code> siempre se envía en MAYÚSCULAS.</p>
           </div>
 
           <div id="rulesList" class="rules-list"></div>
@@ -223,10 +220,6 @@
               <div class="field hidden" id="ruleMinsField">
                 <label for="ruleMinutes">Minutos antes del inicio</label>
                 <input id="ruleMinutes" type="number" min="5" max="720" step="5" value="30" />
-              </div>
-              <div class="field">
-                <label for="ruleWorkersSelect">Trabajadora o trabajadoras de esta regla</label>
-                <select id="ruleWorkersSelect" multiple size="3" style="min-height:76px;"></select>
               </div>
               <div class="field">
                 <label for="ruleShiftFilter">Turnos a los que aplica la regla</label>
@@ -277,7 +270,6 @@
             <div class="field" style="margin-top:10px;">
               <label for="ruleTemplate">Plantilla del mensaje</label>
               <textarea id="ruleTemplate" rows="4">🗓️ &lt;b&gt;Recordatorio de turno&lt;/b&gt;
-• &lt;b&gt;Trabajadora:&lt;/b&gt; {trabajadora}
 • &lt;b&gt;Cuándo:&lt;/b&gt; {cuando} {fecha_detalle}
 • &lt;b&gt;Turno:&lt;/b&gt; {turno}
 • &lt;b&gt;Horario:&lt;/b&gt; {inicio} - {fin}</textarea>
@@ -305,7 +297,7 @@
         <div class="card">
           <div class="card-header">
             <h3>Turnos activos que van a recibir aviso</h3>
-            <p>Listado de turnos seleccionados para las trabajadoras elegidas que entrarán en los avisos programados según las reglas activas.</p>
+            <p>Listado de turnos seleccionados que entrarán en los avisos programados según las reglas activas.</p>
           </div>
           <div class="table-wrap">
             <table>
@@ -330,7 +322,7 @@
         <div class="card">
           <div class="card-header">
             <h2>Actualizar Cuadrante (Sin tocar código)</h2>
-            <p>Importa un nuevo CSV o JSON exportado de tu Excel, o proyecta ciclos automáticamente a futuro.</p>
+            <p>Los cambios editados en la tabla se guardan al momento y se sincronizan con la nube sin importar archivos. También puedes cargar un CSV/JSON o proyectar ciclos si lo necesitas.</p>
           </div>
 
           <div class="upload-zone">
@@ -367,6 +359,64 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <div id="shiftModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 id="shiftModalTitle">Editar turno o hacer cambio con compañera</h3>
+      <p class="small-note" style="margin-top:0;margin-bottom:12px;">Modifica fecha, turno, horario o selecciona otra compañera para asignar o intercambiar el turno y guardar directamente.</p>
+
+      <div class="form-grid">
+        <div class="field">
+          <label for="editShiftDate">Fecha</label>
+          <input id="editShiftDate" type="date" />
+        </div>
+        <div class="field">
+          <label for="editShiftWorker">Trabajadora asignada</label>
+          <input id="editShiftWorker" type="text" list="knownWorkersList" placeholder="Nombre de compañera" />
+          <datalist id="knownWorkersList"></datalist>
+        </div>
+        <div class="field">
+          <label for="editShiftTurno">Turno</label>
+          <select id="editShiftTurno">
+            <option value="Mañana">Mañana</option>
+            <option value="Tarde">Tarde</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="editShiftStart">Hora inicio</label>
+          <input id="editShiftStart" type="time" />
+        </div>
+        <div class="field">
+          <label for="editShiftEnd">Hora fin</label>
+          <input id="editShiftEnd" type="time" />
+        </div>
+        <div class="field">
+          <label for="editShiftCiclo">Ciclo</label>
+          <input id="editShiftCiclo" type="text" />
+        </div>
+      </div>
+
+      <div class="field" style="margin-top:10px;">
+        <label for="editShiftObs">Observaciones / Motivo del cambio</label>
+        <input id="editShiftObs" type="text" placeholder="Ej: Cambio con compañera..." />
+      </div>
+
+      <div id="swapPartnerBox" class="swap-box">
+        <div class="field">
+          <label for="swapTargetShiftSelect">Intercambiar este turno con otro turno de compañera (opcional)</label>
+          <select id="swapTargetShiftSelect">
+            <option value="">-- Sin intercambio directo (solo editar este turno) --</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="action-bar" style="justify-content:flex-end;">
+        <button id="btnCancelShiftModal" type="button" class="btn btn-secondary">Cancelar</button>
+        <button id="btnDeleteShiftModal" type="button" class="btn btn-danger">Eliminar turno</button>
+        <button id="btnSaveShiftModal" type="button" class="btn btn-primary">Guardar y actualizar</button>
+      </div>
+    </div>
   </div>
 
   <script src="data.js"></script>
