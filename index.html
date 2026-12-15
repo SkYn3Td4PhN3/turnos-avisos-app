@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Turnos &amp; Avisos Bot · v1.3.5</title>
+  <title>Turnos &amp; Avisos Bot · v1.3.6</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
@@ -17,7 +17,7 @@
   <div id="lockScreen" class="lock-overlay">
     <div class="lock-card">
       <div class="brand-badge" style="margin: 0 auto 12px;">🔒</div>
-      <h2>Turnos &amp; Avisos Bot <span class="ver-tag">v1.3.5</span></h2>
+      <h2>Turnos &amp; Avisos Bot <span class="ver-tag">v1.3.6</span></h2>
       <p>Introduce tu clave (<code>SYNC_SECRET</code>) para cargar los turnos y avisos de <strong>ADYNA</strong> desde la nube.</p>
       <div class="field" style="margin-top:14px; text-align:left;">
         <label for="unlockPassword">Clave de acceso (SYNC_SECRET)</label>
@@ -37,7 +37,7 @@
       <div class="brand">
         <div class="brand-badge">🗓️</div>
         <div>
-          <h1>Turnos &amp; Avisos Bot · ADYNA <span class="ver-tag">v1.3.5</span></h1>
+          <h1>Turnos &amp; Avisos Bot · ADYNA <span class="ver-tag">v1.3.6</span></h1>
           <p class="subtitle">Turnos de ADYNA · 5 Calendarios · Avisos Telegram</p>
         </div>
       </div>
@@ -59,12 +59,12 @@
         <div class="card">
           <div class="card-header">
             <h2>Calendarios y Turnos de ADYNA</h2>
-            <p>Gestiona los turnos de <strong>ADYNA</strong>, edítalos o haz cambios con compañera directamente, y genera o sincroniza sus 5 calendarios sin duplicados.</p>
+            <p>Gestiona los turnos de <strong>ADYNA</strong>, edítalos o intercámbialos con los turnos próximos de sus compañeras, y genera o sincroniza sus 5 calendarios sin duplicados.</p>
           </div>
 
           <div class="form-grid">
             <div class="field">
-              <label for="workerSelect">Perfil activo</label>
+              <label for="workerSelect">Perfil de avisos y calendarios</label>
               <select id="workerSelect">
                 <option value="ADYNA" selected>ADYNA</option>
               </select>
@@ -125,7 +125,7 @@
         <div class="card">
           <div class="card-header">
             <h3>Turnos de ADYNA</h3>
-            <p>Edita cualquier turno de <strong>ADYNA</strong> o haz un cambio con compañera pulsando <strong>Editar / Cambio</strong>. Cada cambio actualiza los avisos de Telegram al momento.</p>
+            <p>Edita cualquier turno de <strong>ADYNA</strong> o intercámbialo con el turno próximo de otra compañera pulsando <strong>Editar / Cambio</strong>. Cada cambio actualiza los avisos de Telegram al momento.</p>
           </div>
           <div class="table-actions">
             <button id="btnSelectAllShifts" class="btn btn-sm">Marcar todos</button>
@@ -320,7 +320,7 @@
         <div class="card">
           <div class="card-header">
             <h2>Actualizar Cuadrante (Sin tocar código)</h2>
-            <p>Los turnos de <strong>ADYNA</strong> editados en la aplicación se actualizan y sincronizan en la nube sin necesidad de importar archivos. También puedes cargar un CSV/JSON o proyectar ciclos si lo deseas.</p>
+            <p>Los turnos de <strong>ADYNA</strong> editados o intercambiados con compañeras se actualizan y sincronizan en la nube sin necesidad de importar archivos. También puedes cargar un CSV/JSON o proyectar ciclos si lo deseas.</p>
           </div>
 
           <div class="upload-zone">
@@ -361,8 +361,8 @@
 
   <div id="shiftModal" class="modal-backdrop hidden">
     <div class="modal-card">
-      <h3 id="shiftModalTitle">Editar turno de ADYNA o hacer cambio</h3>
-      <p class="small-note" style="margin-top:0;margin-bottom:12px;">Modifica fecha, turno, horario o selecciona un turno próximo de cambio para actualizar los turnos de ADYNA y los avisos al momento.</p>
+      <h3 id="shiftModalTitle">Editar turno de ADYNA o cambiar con compañera</h3>
+      <p class="small-note" style="margin-top:0;margin-bottom:12px;">Modifica fecha, turno, horario o elige un turno próximo de otra compañera para intercambiarlo con el de <strong>ADYNA</strong> y actualizar los avisos al momento.</p>
 
       <div class="form-grid">
         <div class="field">
@@ -397,9 +397,9 @@
 
       <div id="swapPartnerBox" class="swap-box">
         <div class="field">
-          <label for="swapTargetShiftSelect">Hacer cambio con un turno próximo (opcional)</label>
+          <label for="swapTargetShiftSelect">Intercambiar este turno de ADYNA con un turno próximo de compañera (opcional)</label>
           <select id="swapTargetShiftSelect">
-            <option value="">-- Sin cambio con otro turno (solo editar este turno de ADYNA) --</option>
+            <option value="">-- Sin intercambio (solo editar este turno de ADYNA) --</option>
           </select>
         </div>
       </div>
