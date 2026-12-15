@@ -1,5 +1,5 @@
-// v1.3.5 - Turnos & Avisos Bot PWA Controller (AdyNa Focus + Upcoming Swap Filter)
-const APP_VERSION = "v1.3.5";
+// v1.3.6 - Turnos & Avisos Bot PWA Controller (AdyNa Alerts + Full Roster Coworker Swap)
+const APP_VERSION = "v1.3.6";
 const TARGET_WORKER = "ADYNA";
 
 const STORAGE_KEYS = {
@@ -101,7 +101,14 @@ let googleAccessToken = null;
 let googleCalendarsList = [];
 
 function getAdyNaShifts() {
-  return shifts.filter(s => String(s?.trabajadora || TARGET_WORKER).toUpperCase() === TARGET_WORKER);
+  return shifts.filter(s => String(s?.trabajadora || "").toUpperCase() === TARGET_WORKER);
+}
+
+function getCoworkerShifts() {
+  return shifts.filter(s => {
+    const w = String(s?.trabajadora || "").trim().toUpperCase();
+    return w && w !== TARGET_WORKER;
+  });
 }
 
 function getWeekdayNameFromIso(isoDate) {
@@ -184,6 +191,28 @@ function normalizeRuleItem(r) {
   };
 }
 
+function ensureCoworkersRosterPresent() {
+  if (getCoworkerShifts().length > 0) return;
+  if (typeof SEED_SHIFTS === "undefined" || !Array.isArray(SEED_SHIFTS)) return;
+  const existingIds = new Set(shifts.map(s => s.id));
+  SEED_SHIFTS.forEach((s, idx) => {
+    const w = String(s?.trabajadora || "").trim().toUpperCase();
+    if (w && w !== TARGET_WORKER) {
+      const id = s.id || `shift-${idx}`;
+      if (!existingIds.has(id)) {
+        shifts.push({
+          ...s,
+          id,
+          fecha: normalizeIsoDate(s.fecha),
+          fecha_es: s.fecha_es || formatEsDate(s.fecha),
+          trabajadora: w
+        });
+        existingIds.add(id);
+      }
+    }
+  });
+}
+
 function applyCloudConfig(cloudCfg) {
   if (!cloudCfg || typeof cloudCfg !== "object") return;
   if (cloudCfg.chatId) {
@@ -204,19 +233,24 @@ function applyCloudConfig(cloudCfg) {
     rules = cloudCfg.rules.map(normalizeRuleItem);
   }
   if (Array.isArray(cloudCfg.shifts) && cloudCfg.shifts.length > 0) {
+    const coworkerShifts = getCoworkerShifts();
     const mergedMap = new Map();
-    shifts.forEach(s => mergedMap.set(s.id, s));
+    coworkerShifts.forEach(s => mergedMap.set(s.id, s));
+
     cloudCfg.shifts.forEach((s, idx) => {
       if (s && s.fecha) {
+        const w = String(s.trabajadora || TARGET_WORKER).toUpperCase();
         const cleanShift = {
           ...s,
           id: s.id || `cloud-${idx}`,
           fecha: normalizeIsoDate(s.fecha),
           fecha_es: s.fecha_es || formatEsDate(s.fecha),
-          trabajadora: TARGET_WORKER
+          trabajadora: w
         };
         mergedMap.set(cleanShift.id, cleanShift);
-        selectedIds.add(cleanShift.id);
+        if (w === TARGET_WORKER) {
+          selectedIds.add(cleanShift.id);
+        }
       }
     });
     const nextShifts = Array.from(mergedMap.values()).sort((a, b) =>
@@ -225,6 +259,7 @@ function applyCloudConfig(cloudCfg) {
     );
     if (nextShifts.length > 0) shifts = nextShifts;
   }
+  ensureCoworkersRosterPresent();
   syncInputsFromConfig();
   saveState();
   renderAllViews();
@@ -332,11 +367,13 @@ function loadState() {
     trabajadora: String(s.trabajadora || TARGET_WORKER).toUpperCase()
   }));
 
+  ensureCoworkersRosterPresent();
+
   const parsedSelected = safeJsonParse(localStorage.getItem(STORAGE_KEYS.SELECTED), null);
   if (Array.isArray(parsedSelected) && parsedSelected.length > 0) {
     selectedIds = new Set(parsedSelected);
   } else {
-    selectedIds = new Set(shifts.map(s => s.id));
+    selectedIds = new Set(getAdyNaShifts().map(s => s.id));
   }
 
   const parsedHighlighted = safeJsonParse(localStorage.getItem(STORAGE_KEYS.HIGHLIGHTED), []);
@@ -403,6 +440,11 @@ function addOneDay(isoDate) {
 function buildFiveCalendarsData() {
   const worker = TARGET_WORKER;
   const activeFiltered = getFilteredShifts().filter(s => selectedIds.has(s.id));
+  const fromEl = document.getElementById("filterFrom");
+  const toEl = document.getElementById("filterTo");
+  const from = fromEl ? fromEl.value : "";
+  const to = toEl ? toEl.value : "";
+  const othersFiltered = getCoworkerShifts().filter(s => (!from || s.fecha >= from) && (!to || s.fecha <= to));
 
   const byDate = {};
   activeFiltered.forEach(s => {
@@ -480,16 +522,16 @@ function buildFiveCalendarsData() {
       ics: generateTimedIcs(`${worker} - Horarios`, activeFiltered, false)
     },
     {
-      key: "avisos",
-      defaultCalName: `${worker} - Avisos Telegram`,
-      title: `5. ${worker} - Avisos Telegram`,
+      key: "equipo",
+      defaultCalName: `Turnos Equipo (Sin ${worker})`,
+      title: `5. Equipo (Sin ${worker})`,
       color: "#94a3b8",
-      count: activeFiltered.length,
-      desc: "Calendario de referencia de turnos activos de ADYNA para avisos.",
-      filename: `${worker.toLowerCase()}_5_avisos_telegram.ics`,
+      count: othersFiltered.length,
+      desc: "Turnos de las compañeras disponibles para intercambios.",
+      filename: `5_turnos_equipo_sin_${worker.toLowerCase()}.ics`,
       isAllDay: false,
-      events: activeFiltered,
-      ics: generateTimedIcs(`${worker} - Avisos Telegram`, activeFiltered, false)
+      events: othersFiltered,
+      ics: generateTimedIcs(`Turnos Equipo (Sin ${worker})`, othersFiltered, true)
     }
   ];
 }
@@ -619,6 +661,7 @@ async function syncEventsFromGoogle() {
         if (!match) continue;
 
         const turno = match[1].toLowerCase().includes("mañ") ? "Mañana" : "Tarde";
+        const trabajadora = match[2].trim().toUpperCase() || TARGET_WORKER;
         const startDt = new Date(ev.start.dateTime);
         const endDt = ev.end?.dateTime ? new Date(ev.end.dateTime) : null;
 
@@ -647,11 +690,11 @@ async function syncEventsFromGoogle() {
         const exists = shifts.some(s =>
           s.fecha === isoDate &&
           s.turno === turno &&
-          String(s.trabajadora || TARGET_WORKER).toUpperCase() === TARGET_WORKER &&
+          String(s.trabajadora || "").toUpperCase() === trabajadora &&
           s.hora_inicio === horaIni
         );
         if (!exists) {
-          const newId = `gcal-${isoDate}-${turno}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+          const newId = `gcal-${isoDate}-${turno}-${trabajadora}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
           shifts.push({
             id: newId,
             fecha: isoDate,
@@ -659,12 +702,12 @@ async function syncEventsFromGoogle() {
             dia_semana: ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"][startDt.getDay()],
             ciclo: "Google Cal.",
             turno,
-            trabajadora: TARGET_WORKER,
+            trabajadora,
             hora_inicio: horaIni,
             hora_fin: horaFin,
             observaciones: "Sincronizado desde Google Calendar"
           });
-          selectedIds.add(newId);
+          if (trabajadora === TARGET_WORKER) selectedIds.add(newId);
           importedCount++;
         }
       }
@@ -727,7 +770,8 @@ async function pushAllFiveToGoogleCalendar() {
             end: { date: addOneDay(ev.fecha) }
           };
         } else {
-          const sum = `Turno ${ev.turno} - ${TARGET_WORKER}`;
+          const wName = String(ev.trabajadora || TARGET_WORKER).toUpperCase();
+          const sum = `Turno ${ev.turno} - ${wName}`;
           const startIso = `${ev.fecha}T${ev.hora_inicio}:00`;
           sig = `${sum.trim().toLowerCase()}__${startIso}`;
           const descParts = [`Turno: ${ev.turno}`, `Ciclo: ${ev.ciclo}`, `Día: ${ev.dia_semana}`];
@@ -925,15 +969,16 @@ function generateTimedIcs(calName, shiftItems, includeWorkerInDesc) {
     const ymd = normalizeIsoDate(s.fecha).replace(/-/g, "");
     const hi = String(s.hora_inicio || "06:30").replace(":", "") + "00";
     const hf = String(s.hora_fin || "14:30").replace(":", "") + "00";
-    const summary = `Turno ${s.turno} - ${TARGET_WORKER}`;
+    const wName = String(s.trabajadora || TARGET_WORKER).toUpperCase();
+    const summary = `Turno ${s.turno} - ${wName}`;
     const parts = [];
-    if (includeWorkerInDesc) parts.push(`Trabajadora: ${TARGET_WORKER}`);
+    if (includeWorkerInDesc) parts.push(`Trabajadora: ${wName}`);
     parts.push(`Turno: ${s.turno}`, `Ciclo: ${s.ciclo}`, `Día: ${s.dia_semana}`);
     if (s.observaciones) parts.push(`Obs: ${s.observaciones}`);
 
     lines.push(
       "BEGIN:VEVENT",
-      `UID:shift-${ymd}-${hi}-adyna-${idx + 1}@turnosbot.pwa`,
+      `UID:shift-${ymd}-${hi}-${wName.toLowerCase()}-${idx + 1}@turnosbot.pwa`,
       `DTSTAMP:${dtstamp}`,
       `DTSTART;TZID=Europe/Madrid:${ymd}T${hi}`,
       `DTEND;TZID=Europe/Madrid:${ymd}T${hf}`,
@@ -1040,9 +1085,9 @@ function ensureTableToolbar() {
         id: s.id || `shift-${idx}`,
         fecha: normalizeIsoDate(s.fecha),
         fecha_es: s.fecha_es || formatEsDate(s.fecha),
-        trabajadora: TARGET_WORKER
+        trabajadora: String(s.trabajadora || TARGET_WORKER).toUpperCase()
       }));
-      selectedIds = new Set(shifts.map(s => s.id));
+      selectedIds = new Set(getAdyNaShifts().map(s => s.id));
       saveState();
       renderAllViews();
       if (config.apiSecret && config.telegramChatId) {
@@ -1056,6 +1101,7 @@ function ensureTableToolbar() {
 }
 
 function openShiftModal(shiftObj = null) {
+  ensureCoworkersRosterPresent();
   const modal = document.getElementById("shiftModal");
   const titleEl = document.getElementById("shiftModalTitle");
   const dateEl = document.getElementById("editShiftDate");
@@ -1068,7 +1114,7 @@ function openShiftModal(shiftObj = null) {
   const delBtn = document.getElementById("btnDeleteShiftModal");
 
   const nowInfo = getMadridNowIsoAndMinutes();
-  const upcomingAdyNa = getAdyNaShifts()
+  const upcomingCoworkers = getCoworkerShifts()
     .filter(s => !isShiftPast(s, nowInfo))
     .sort((a, b) =>
       String(normalizeIsoDate(a.fecha) || "").localeCompare(String(normalizeIsoDate(b.fecha) || "")) ||
@@ -1087,9 +1133,8 @@ function openShiftModal(shiftObj = null) {
     if (delBtn) delBtn.classList.remove("hidden");
 
     if (swapSel) {
-      const candidates = upcomingAdyNa.filter(s => s.id !== shiftObj.id);
-      swapSel.innerHTML = `<option value="">-- Sin cambio con otro turno (solo editar este turno de ADYNA) --</option>` +
-        candidates.map(o => `<option value="${o.id}">${o.fecha_es || formatEsDate(o.fecha)} (${o.dia_semana || ""}) · ${String(o.turno || "").toUpperCase()} (${o.hora_inicio}-${o.hora_fin})</option>`).join("");
+      swapSel.innerHTML = `<option value="">-- Sin intercambio (solo editar este turno de ADYNA) --</option>` +
+        upcomingCoworkers.map(o => `<option value="${o.id}">${o.fecha_es || formatEsDate(o.fecha)} (${o.dia_semana || ""}) · ${o.trabajadora} · ${String(o.turno || "").toUpperCase()} (${o.hora_inicio}-${o.hora_fin})</option>`).join("");
     }
   } else {
     editingShiftId = null;
@@ -1101,7 +1146,7 @@ function openShiftModal(shiftObj = null) {
     if (cicloEl) cicloEl.value = "Manual";
     if (obsEl) obsEl.value = "";
     if (delBtn) delBtn.classList.add("hidden");
-    if (swapSel) swapSel.innerHTML = `<option value="">-- Sin cambio con otro turno --</option>`;
+    if (swapSel) swapSel.innerHTML = `<option value="">-- Sin intercambio --</option>`;
   }
 
   if (modal) modal.classList.remove("hidden");
@@ -1137,37 +1182,20 @@ function saveShiftFromModal() {
       if (swapTargetId) {
         const swapIdx = shifts.findIndex(s => s.id === swapTargetId);
         if (swapIdx >= 0) {
-          const partnerShift = shifts[swapIdx];
-          const curDate = current.fecha;
-          const curFechaEs = current.fecha_es;
-          const curDia = current.dia_semana;
-          const curTurno = current.turno;
-          const curStart = current.hora_inicio;
-          const curEnd = current.hora_fin;
+          const coworkerShift = shifts[swapIdx];
+          const coworkerName = String(coworkerShift.trabajadora || "COMPAÑERA").toUpperCase();
 
           shifts[idx] = {
             ...current,
-            fecha: partnerShift.fecha,
-            fecha_es: partnerShift.fecha_es || formatEsDate(partnerShift.fecha),
-            dia_semana: partnerShift.dia_semana || getWeekdayNameFromIso(partnerShift.fecha),
-            turno: partnerShift.turno,
-            hora_inicio: partnerShift.hora_inicio,
-            hora_fin: partnerShift.hora_fin,
-            trabajadora: TARGET_WORKER,
-            observaciones: obsVal || `Cambio con ${curFechaEs || formatEsDate(curDate)}`
+            trabajadora: coworkerName,
+            observaciones: obsVal || `Cambio con ${TARGET_WORKER}`
           };
           shifts[swapIdx] = {
-            ...partnerShift,
-            fecha: curDate,
-            fecha_es: curFechaEs || formatEsDate(curDate),
-            dia_semana: curDia || getWeekdayNameFromIso(curDate),
-            turno: curTurno,
-            hora_inicio: curStart,
-            hora_fin: curEnd,
+            ...coworkerShift,
             trabajadora: TARGET_WORKER,
-            observaciones: partnerShift.observaciones || `Cambio con ${partnerShift.fecha_es || formatEsDate(curDate)}`
+            observaciones: obsVal || `Cambio con ${coworkerName} (antes ${current.fecha_es || formatEsDate(current.fecha)})`
           };
-          selectedIds.add(shifts[idx].id);
+          selectedIds.delete(shifts[idx].id);
           selectedIds.add(shifts[swapIdx].id);
         }
       } else {
@@ -1726,8 +1754,8 @@ function projectCycles(startMondayIso, numWeeks, startCycleNum) {
         const w2 = MAP_4_6[CYCLES_4_6[rot.c2][tKey][dayIdx]];
 
         [w1, w2].forEach((trab, pos) => {
-          if (String(trab || "").toUpperCase() !== TARGET_WORKER) return;
-          const newId = `proj-adyna-${iso}-${tKey}-${pos}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const wName = String(trab || TARGET_WORKER).toUpperCase();
+          const newId = `proj-${iso}-${tKey}-${pos}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
           added.push({
             id: newId,
             fecha: iso,
@@ -1735,12 +1763,12 @@ function projectCycles(startMondayIso, numWeeks, startCycleNum) {
             dia_semana: daysNames[dayIdx],
             ciclo: rot.label,
             turno: turnoCap,
-            trabajadora: TARGET_WORKER,
+            trabajadora: wName,
             hora_inicio: hi,
             hora_fin: hf,
             observaciones: "Proyección automática ciclo"
           });
-          selectedIds.add(newId);
+          if (wName === TARGET_WORKER) selectedIds.add(newId);
         });
       });
     }
@@ -1750,7 +1778,7 @@ function projectCycles(startMondayIso, numWeeks, startCycleNum) {
   const toEl = document.getElementById("filterTo");
   if (toEl && shifts.length > 0) toEl.value = shifts[shifts.length - 1].fecha;
   renderAllViews();
-  alert(`Se han añadido ${added.length} turnos de ADYNA (${numWeeks} semanas).`);
+  alert(`Se han añadido ${added.length} turnos al cuadrante (${numWeeks} semanas).`);
   if (config.apiSecret && config.telegramChatId) {
     syncWithWorker(false);
   }
@@ -1764,18 +1792,18 @@ function handleFileUpload(file) {
       if (file.name.endsWith(".json")) {
         const parsed = JSON.parse(text);
         if (Array.isArray(parsed)) {
-          const adynaParsed = parsed.filter(s => !s?.trabajadora || String(s.trabajadora).toUpperCase() === TARGET_WORKER);
-          shifts = adynaParsed.map((s, idx) => ({
+          shifts = parsed.map((s, idx) => ({
             ...s,
-            id: s.id || `json-adyna-${idx}`,
+            id: s.id || `json-${idx}`,
             fecha: normalizeIsoDate(s.fecha),
             fecha_es: s.fecha_es || formatEsDate(s.fecha),
-            trabajadora: TARGET_WORKER
+            trabajadora: String(s.trabajadora || TARGET_WORKER).toUpperCase()
           }));
-          selectedIds = new Set(shifts.map(s => s.id));
+          ensureCoworkersRosterPresent();
+          selectedIds = new Set(getAdyNaShifts().map(s => s.id));
           saveState();
           renderAllViews();
-          alert(`JSON cargado con ${shifts.length} turnos de ADYNA.`);
+          alert(`JSON cargado con ${shifts.length} turnos.`);
         }
       } else {
         const lines = String(text || "").split(/\r?\n/).filter(l => l.trim());
@@ -1799,11 +1827,9 @@ function handleFileUpload(file) {
           const obs = idxObs >= 0 ? cols[idxObs] : "";
           if (estado === "Tachado" || obs.toLowerCase().includes("rojo tachado")) continue;
 
-          const trabVal = idxTrab >= 0 ? String(cols[idxTrab] || "").toUpperCase() : TARGET_WORKER;
-          if (trabVal && trabVal !== TARGET_WORKER) continue;
-
+          const trabVal = idxTrab >= 0 ? String(cols[idxTrab] || TARGET_WORKER).toUpperCase() : TARGET_WORKER;
           const iso = normalizeIsoDate(cols[idxIso] || cols[idxFecha]);
-          const id = `csv-adyna-${i}-${Date.now()}`;
+          const id = `csv-${i}-${Date.now()}`;
           imported.push({
             id,
             fecha: iso,
@@ -1811,7 +1837,7 @@ function handleFileUpload(file) {
             dia_semana: cols[idxDia],
             ciclo: cols[idxCiclo],
             turno: cols[idxTurno],
-            trabajadora: TARGET_WORKER,
+            trabajadora: trabVal,
             hora_inicio: cols[idxIni],
             hora_fin: cols[idxFin],
             observaciones: obs
@@ -1819,14 +1845,15 @@ function handleFileUpload(file) {
         }
         if (imported.length > 0) {
           shifts = imported;
-          selectedIds = new Set(shifts.map(s => s.id));
+          ensureCoworkersRosterPresent();
+          selectedIds = new Set(getAdyNaShifts().map(s => s.id));
           saveState();
           const fromEl = document.getElementById("filterFrom");
           const toEl = document.getElementById("filterTo");
           if (fromEl) fromEl.value = shifts[0].fecha;
           if (toEl) toEl.value = shifts[shifts.length - 1].fecha;
           renderAllViews();
-          alert(`CSV importado correctamente: ${shifts.length} turnos activos de ADYNA.`);
+          alert(`CSV importado correctamente: ${shifts.length} turnos activos.`);
         }
       }
     } catch (err) {
@@ -2112,9 +2139,9 @@ document.addEventListener("DOMContentLoaded", () => {
         id: s.id || `shift-${idx}`,
         fecha: normalizeIsoDate(s.fecha),
         fecha_es: s.fecha_es || formatEsDate(s.fecha),
-        trabajadora: TARGET_WORKER
+        trabajadora: String(s.trabajadora || TARGET_WORKER).toUpperCase()
       }));
-      selectedIds = new Set(shifts.map(s => s.id));
+      selectedIds = new Set(getAdyNaShifts().map(s => s.id));
       saveState();
       const fromEl = document.getElementById("filterFrom");
       const toEl = document.getElementById("filterTo");
